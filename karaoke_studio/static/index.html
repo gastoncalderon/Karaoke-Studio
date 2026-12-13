@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karaoke Studio</title>
+<style>
+:root{
+  --bg:#171a2b; --panel:#20243b; --panel2:#2a2f4d; --line:#383e63; --text:#e9ecfa; --muted:#9aa2c7;
+  --accent:#ffc233; --accent-ink:#1a1400; --ok:#5ad6a2; --err:#ff7b8a;
+  --sung:#ffc233; --unsung:#ffffff; --outline:#000000; --stagebg:#1b1e2e;
+  font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif; font-size:15px; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:7px 12px}
+button:hover{border-color:var(--muted)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.ghost{background:transparent}
+button.danger:hover{border-color:var(--err);color:var(--err)}
+button:disabled{opacity:.45;cursor:default}
+input[type=text],input[type=number],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 9px;width:100%}
+input[type=range]{accent-color:var(--accent);width:100%}
+input[type=color]{width:44px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+label{display:block;color:var(--muted);font-size:13px;margin:10px 0 4px}
+.app{display:grid;grid-template-columns:290px 1fr;height:100%}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside h1{font-size:18px;margin:0;padding:18px 18px 4px;letter-spacing:.2px}
+aside .sub{padding:0 18px 12px;color:var(--muted);font-size:13px}
+aside .new{margin:0 14px 12px}
+#list{overflow:auto;flex:1;padding:0 8px 12px}
+.song{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:9px 10px;border-radius:9px;cursor:pointer;border:1px solid transparent}
+.song:hover{background:var(--panel2)}
+.song.sel{background:var(--panel2);border-color:var(--line)}
+.song b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);align-self:start;white-space:nowrap}
+.chip.ready{color:var(--ok);border-color:#2d6b57}.chip.error{color:var(--err);border-color:#7a3340}.chip.processing,.chip.queued{color:var(--accent);border-color:#7a6226}
+main{overflow:auto;padding:20px 26px 60px;min-width:0}
+.empty{max-width:520px;margin:12vh auto;text-align:center;color:var(--muted)}
+.empty h2{color:var(--text);font-size:24px;margin:0 0 8px}
+.head{display:flex;gap:12px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.head input{background:transparent;border-color:transparent;font-size:20px;font-weight:600;padding:2px 6px;width:auto;min-width:160px;flex:1}
+.head input.art{font-size:16px;font-weight:400;color:var(--muted);flex:.7}
+.head input:hover,.head input:focus{border-color:var(--line);background:var(--bg)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.proc{max-width:640px}
+.bar{height:8px;background:var(--bg);border-radius:9px;overflow:hidden;margin:12px 0}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .4s}
+.bar.ind i{width:35%;animation:slide 1.6s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){.bar.ind i{animation:none;width:100%;opacity:.4}}
+.muted{color:var(--muted)} .warn{color:var(--accent);margin:8px 0} .err{color:var(--err)}
+/* escenario */
+#stage{position:relative;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--stagebg) center/cover no-repeat;border:1px solid var(--line)}
+#stage .dim{position:absolute;inset:0;background:#000}
+#stage .slot{position:absolute;left:5%;right:5%;text-align:center;font-weight:700;transform:translateY(-50%);line-height:1.15;
+  filter:drop-shadow(2px 0 0 var(--outline)) drop-shadow(-2px 0 0 var(--outline)) drop-shadow(0 2px 0 var(--outline)) drop-shadow(0 -2px 0 var(--outline))}
+#stage .w{background:linear-gradient(90deg,var(--sung) calc(var(--p,0)*100%),var(--unsung) calc(var(--p,0)*100%));-webkit-background-clip:text;background-clip:text;color:transparent;white-space:pre-wrap}
+#stage .ttl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--unsung);font-weight:700;text-align:center;padding:0 5%}
+.transport{display:grid;grid-template-columns:auto auto 1fr;gap:12px;align-items:center;margin:12px 0}
+.transport .time{font-variant-numeric:tabular-nums;color:var(--muted);min-width:110px}
+.mix{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 18px;margin-bottom:6px}
+.mix label{margin:2px 0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:16px 0 14px}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px;color:var(--muted)}
+.tabs button.on{color:var(--text);border-color:var(--accent)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.toolbar .sp{flex:1}
+.tap-on{background:var(--accent)!important;color:var(--accent-ink)!important;border-color:var(--accent)!important}
+#lines{display:flex;flex-direction:column;gap:6px}
+.ln{display:grid;grid-template-columns:34px 74px 1fr 74px 34px;gap:6px;align-items:center;padding:7px;border:1px solid transparent;border-radius:10px;background:var(--panel)}
+.ln.act{border-color:var(--accent)}
+.ln input{padding:5px 7px}
+.ln input.t{font-variant-numeric:tabular-nums;text-align:center;color:var(--muted)}
+.ln button{padding:5px 0}
+.ws{grid-column:2 / 5;display:flex;flex-wrap:wrap;gap:4px}
+.wd{padding:2px 8px;font-size:13px;border-radius:6px;background:var(--bg)}
+.wd.sel{border-color:var(--accent);color:var(--accent)} .wd.next{outline:2px dashed var(--accent)} .wd.on{background:#3a3320}
+.wd small{color:var(--muted);margin-left:5px;font-variant-numeric:tabular-nums}
+.insp{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;margin-bottom:10px;background:var(--panel)}
+.insp div{width:92px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 22px}
+.row{display:flex;gap:10px;align-items:center}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(680px,94vw);max-height:90vh}
+dialog::backdrop{background:#000a}
+dialog h3{margin:0 0 6px;font-size:18px}
+.cand{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px;border:1px solid var(--line);border-radius:9px;margin:8px 0}
+.cand small{color:var(--muted)}
+.seg{display:flex;gap:6px;margin:8px 0}
+.seg button.on{border-color:var(--accent);color:var(--accent)}
+details{margin-top:12px} summary{cursor:pointer;color:var(--muted)}
+a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:7px 12px}
+a.btn:hover{border-color:var(--muted)}
+.toast{position:fixed;bottom:18px;right:18px;background:var(--panel2);border:1px solid var(--line);padding:9px 14px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .25s}
+.toast.show{opacity:1}
+@media (max-width:820px){.app{grid-template-columns:1fr}aside{max-height:36vh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Karaoke Studio</h1>
+    <div class="sub">Todo corre en tu PC</div>
+    <button class="primary new" id="btnNew">Nueva canción</button>
+    <div id="list"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<dialog id="dlgNew">
+  <h3>Nueva canción</h3>
+  <div class="seg" id="srcSeg">
+    <button data-m="file" class="on" type="button">Archivo de audio</button>
+    <button data-m="yt" type="button">Link de YouTube</button>
+    <button data-m="stems" type="button">Ya tengo los stems</button>
+  </div>
+  <div id="fFile"><label>Audio (mp3, wav, flac, m4a…)</label><input type="file" id="nAudio" accept="audio/*,video/*"></div>
+  <div id="fYt" hidden><label>Link del video</label><input type="text" id="nUrl" placeholder="https://www.youtube.com/watch?v=…"></div>
+  <div id="fStems" hidden>
+    <label>Instrumental (obligatorio)</label><input type="file" id="nInst" accept="audio/*">
+    <label>Voz sola (opcional, mejora la sincronización)</label><input type="file" id="nVoc" accept="audio/*">
+    <label>Canción original (opcional; sirve para alinear si no hay voz sola)</label><input type="file" id="nOrig" accept="audio/*">
+  </div>
+  <div class="grid2">
+    <div><label>Título</label><input type="text" id="nTitle"></div>
+    <div><label>Artista</label><input type="text" id="nArtist"></div>
+  </div>
+  <div class="grid2">
+    <div><label>Idioma de la letra</label>
+      <select id="nLang"><option value="">Detectar solo</option><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="fr">Francés</option><option value="it">Italiano</option><option value="de">Alemán</option><option value="ja">Japonés</option><option value="ko">Coreano</option></select></div>
+    <div class="row" style="align-items:end"><label style="margin:0 0 8px"><input type="checkbox" id="nTr" checked> Alinear la letra con Whisper</label></div>
+  </div>
+  <label>Letra (opcional — si la dejás vacía se busca en LRCLIB)</label>
+  <textarea id="nLyr" rows="4" placeholder="Pegá la letra acá, con o sin tiempos [mm:ss.xx]"></textarea>
+  <details><summary>Opciones avanzadas</summary>
+    <div class="grid2">
+      <div><label>Modelo de Whisper</label><select id="nWh">
+        <option value="large-v3-turbo" selected>large-v3-turbo — el mejor equilibrio (recomendado)</option>
+        <option value="large-v3">large-v3 — máxima calidad, muy lento</option>
+        <option value="medium">medium — bueno, más lento</option>
+        <option value="small">small — rápido, aceptable</option>
+        <option value="base">base — muy rápido</option>
+        <option value="tiny">tiny — el más rápido</option></select></div>
+      <div><label>Separación de voz</label><select id="nSep">
+        <option value="voc_ft" selected>Voz clara (recomendado)</option>
+        <option value="inst_hq3">Instrumental más limpio</option>
+        <option value="kara2">Karaoke: deja los coros</option></select></div>
+      <div><label>Calidad de separación</label><select id="nQ">
+        <option value="rapida" selected>Rápida</option><option value="normal">Normal</option><option value="alta">Alta (lenta)</option></select></div>
+    </div>
+  </details>
+  <div class="row" style="justify-content:flex-end;margin-top:16px">
+    <span id="nErr" class="err"></span>
+    <button class="ghost" id="nCancel" type="button">Cancelar</button>
+    <button class="primary" id="nGo" type="button">Procesar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgLyr">
+  <h3>Letra</h3>
+  <p class="muted" style="margin:0 0 8px">Elegí la letra que corresponde a esta canción. Al aplicarla se vuelve a sincronizar con la voz.</p>
+  <div class="seg" id="lySeg"><button data-m="s" class="on" type="button">Buscar en LRCLIB</button><button data-m="p" type="button">Pegar texto</button></div>
+  <div id="lyS">
+    <div class="row"><input type="text" id="lyT" placeholder="Título"><input type="text" id="lyA" placeholder="Artista"><button id="lyGo" type="button" class="primary">Buscar</button></div>
+    <div id="lyRes" class="muted" style="margin-top:8px"></div>
+  </div>
+  <div id="lyP" hidden><textarea id="lyTxt" rows="10" placeholder="Pegá la letra, con o sin tiempos [mm:ss.xx]"></textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="lyUse" type="button">Usar este texto</button></div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="ghost" id="lyClose" type="button">Cerrar</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const api=async(url,opt={})=>{const r=await fetch(url,opt);if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail||m}catch{}throw new Error(m)}return r.headers.get("content-type")?.includes("json")?r.json():r};
+const jpost=(u,b)=>api(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+":"+(t%60).toFixed(1).padStart(4,"0")};
+const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),2600)};
+
+/* ---------- estado ---------- */
+const S={list:[],id:null,p:null,tab:"edit",sel:null,tap:false,tapPos:[0,0],saveT:null,
+  ex:{resolution:"1920x1080",bg_mode:"color",bg_color:"#1b1e2e",bg_dim:.35,font:"Arial",size:1,color_unsung:"#ffffff",color_sung:"#ffc233",color_outline:"#000000",audio_mode:"instrumental",guide_volume:.35,show_title:true,lead_in:4}};
+const RES={"1920x1080":[1920,1080],"1280x720":[1280,720],"1080x1920":[1080,1920],"1080x1080":[1080,1080]};
+
+/* ---------- reproductor (Web Audio, sincronizado) ---------- */
+const P={ctx:null,buf:{},gain:{},src:[],pos:0,t0:0,playing:false,dur:0,loadedId:null,
+  async load(p){
+    this.stop();this.buf={};this.pos=0;this.loadedId=p.id;this.dur=p.duration||0;
+    this.ctx=this.ctx||new (window.AudioContext||window.webkitAudioContext)();
+    const main=p.has.instrumental?"instrumental":"original", kinds=[main];
+    if(p.has.vocals&&main==="instrumental")kinds.push("vocals");
+    this.main=main;
+    await Promise.all(kinds.map(async k=>{const r=await api(`/api/projects/${p.id}/audio/${k}`);this.buf[k]=await this.ctx.decodeAudioData(await r.arrayBuffer())}));
+    if(!this.dur)this.dur=this.buf[main].duration;
+  },
+  time(){return this.playing?Math.min(this.dur,this.pos+(this.ctx.currentTime-this.t0)):this.pos},
+  async play(){
+    if(!this.buf[this.main]||this.playing)return;await this.ctx.resume();
+    if(this.pos>=this.dur-.05)this.pos=0;
+    this.src=[];this.gain={};
+    for(const k in this.buf){const s=this.ctx.createBufferSource(),g=this.ctx.createGain();s.buffer=this.buf[k];s.connect(g).connect(this.ctx.destination);
+      g.gain.value=k==="vocals"?+($("#vGuide")?.value??0):+($("#vInst")?.value??1);this.gain[k]=g;s.start(0,this.pos);this.src.push(s)}
+    this.t0=this.ctx.currentTime;this.playing=true;
+    this.src[0].onended=()=>{if(this.playing&&this.time()>=this.dur-.1){this.playing=false;this.pos=this.dur;ui.transport()}};
+    ui.transport();
+  },
+  stop(){if(this.playing){this.pos=this.time();this.src.forEach(s=>{s.onended=null;try{s.stop()}catch{}});this.playing=false}},
+  pause(){this.stop();ui.transport()},
+  seek(t){const was=this.playing;this.stop();this.pos=Math.max(0,Math.min(this.dur,t));if(was)this.play();else ui.transport()},
+  toggle(){this.playing?this.pause():this.play()},
+  vol(k,v){if(this.gain[k])this.gain[k].gain.value=v}
+};
+
+/* ---------- datos de letra ---------- */
+const lines=()=>S.p?.lines||[];
+function fixLine(l){if(!l.words.length)return;l.s=l.words[0].s;l.e=l.words[l.words.length-1].e}
+function spread(texts,s,e){const w=texts.map(t=>t.length+1),tot=w.reduce((a,b)=>a+b,0)||1;let t=s;return texts.map((x,i)=>{const d=(e-s)*w[i]/tot,o={t:x,s:+t.toFixed(3),e:+(t+d).toFixed(3)};t+=d;return o})}
+function setText(l,txt){const ws=txt.trim().split(/\s+/).filter(Boolean);if(!ws.length)return;
+  if(ws.length===l.words.length)ws.forEach((t,i)=>l.words[i].t=t);else l.words=spread(ws,l.s,Math.max(l.e,l.s+.3));fixLine(l)}
+function rescale(l,ns,ne){const a=l.s,b=l.e,k=b>a?(ne-ns)/(b-a):1;l.words.forEach(w=>{w.s=+(ns+(w.s-a)*k).toFixed(3);w.e=+(ns+(w.e-a)*k).toFixed(3)});if(b<=a)l.words=spread(l.words.map(w=>w.t),ns,ne);fixLine(l)}
+function schedule(L,lead){const n=L.length,ap=[],gn=[];
+  L.forEach((l,i)=>{const free=i>=2?L[i-2].e+.15:0;ap.push(Math.max(0,Math.min(Math.max(free,l.s-lead),l.s-.05)))});
+  L.forEach((l,i)=>{let g=l.e+.15;if(i+2<n)g=Math.min(g,Math.max(ap[i+2],l.e));gn.push(Math.max(g,l.e))});return{ap,gn}}
+function save(){clearTimeout(S.saveT);$("#saved")&&($("#saved").textContent="Guardando…");
+  S.saveT=setTimeout(async()=>{try{await api(`/api/projects/${S.id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({lines:S.p.lines,title:S.p.title,artist:S.p.artist})});$("#saved")&&($("#saved").textContent="Guardado")}catch(e){toast("No se pudo guardar: "+e.message)}},700)}
+
+/* ---------- escenario ---------- */
+const stage={sched:null,els:[],lastKey:"",
+  build(){this.sched=schedule(lines(),+S.ex.lead_in||4);this.lastKey=""},
+  style(){const st=$("#stage");if(!st)return;const e=S.ex,[W,H]=RES[e.resolution];
+    const maxH=H>W?420:300;st.style.aspectRatio=`${W}/${H}`;st.style.width=`min(100%, ${Math.round(maxH*W/H)}px)`;
+    st.style.setProperty("--sung",e.color_sung);st.style.setProperty("--unsung",e.color_unsung);st.style.setProperty("--outline",e.color_outline);st.style.setProperty("--stagebg",e.bg_color);
+    st.style.fontFamily=`"${e.font}",sans-serif`;
+    const img=e.bg_mode==="image"?`/api/projects/${S.id}/bg?v=${S.bgv||0}`:"";
+    st.style.backgroundImage=img&&S.hasBg?`url(${img})`:"none";$(".dim",st).style.opacity=e.bg_mode==="image"&&S.hasBg?e.bg_dim:0;this.lastKey=""},
+  frame(t){const st=$("#stage");if(!st||!this.sched)return;const L=lines(),{ap,gn}=this.sched,fsBase=st.clientHeight*.085*S.ex.size;
+    const vis=[null,null];L.forEach((l,i)=>{if(t>=ap[i]&&t<gn[i])vis[i%2]=i});
+    let key=vis.join(",")+"|"+fsBase.toFixed(1)+"|"+L.length+"|"+(S.p?.title||"");
+    const showTitle=S.ex.show_title&&L.length&&t<ap[0]-.2&&t>.3&&ap[0]>=2.5;key+="|"+showTitle;
+    if(key!==this.lastKey){this.lastKey=key;$$(".slot,.ttl",st).forEach(n=>n.remove());
+      if(showTitle){const d=document.createElement("div");d.className="ttl";d.style.fontSize=fsBase+"px";d.innerHTML=`<div>${esc(S.p.title)}</div><div style="font-size:.6em">${esc(S.p.artist)}</div>`;st.appendChild(d)}
+      this.els=[null,null];
+      vis.forEach((i,k)=>{if(i===null)return;const l=L[i],d=document.createElement("div");d.className="slot";d.style.top=(k===0?40:62)+"%";
+        const len=l.words.reduce((a,w)=>a+w.t.length+1,0);let fs=fsBase;if(len*fsBase*.55>st.clientWidth*.9)fs=Math.max(fsBase*.55,st.clientWidth*.9/(len*.55));
+        d.style.fontSize=fs+"px";d.innerHTML=l.words.map((w,j)=>`<span class="w">${esc(w.t)}${j<l.words.length-1?" ":""}</span>`).join("");
+        st.appendChild(d);this.els[k]={i,sp:$$(".w",d)}})}
+    this.els.forEach(o=>{if(!o)return;const l=L[o.i];o.sp.forEach((sp,j)=>{const w=l.words[j];if(!w)return;
+      const p=t>=w.e?1:t<=w.s?0:(t-w.s)/Math.max(.01,w.e-w.s);sp.style.setProperty("--p",p.toFixed(3))})})}
+};
+
+/* ---------- interfaz ---------- */
+const ui={
+  async refreshList(){try{S.list=await api("/api/projects")}catch{return}
+    $("#list").innerHTML=S.list.map(p=>{const lv=p.live,st=p.status==="ready"?"Lista":p.status==="error"?"Error":p.status==="queued"?"En cola":(lv&&lv.progress!=null?Math.round(lv.progress*100)+"%":"Procesando");
+      return `<div class="song ${p.id===S.id?"sel":""}" data-id="${p.id}"><b>${esc(p.title||"Sin título")}</b><span class="chip ${p.status}">${st}</span><small>${esc(p.artist||"—")}</small><span></span></div>`}).join("")||`<div class="muted" style="padding:10px">Todavía no hay canciones.</div>`;
+    $$(".song").forEach(e=>e.onclick=()=>openSong(e.dataset.id));
+    if(!S.id&&!$(".empty"))ui.main()},
+  main(){const m=$("#main");
+    if(!S.id||!S.p){m.innerHTML=`<div class="empty"><h2>Armá tu primer karaoke</h2><p>Sumá una canción: el programa separa la voz, busca la letra, la sincroniza y te deja editarla y exportarla en video.</p><button class="primary" onclick="openNew()">Nueva canción</button></div>`;return}
+    const p=S.p;
+    m.innerHTML=`<div class="head"><input id="hTitle" value="${esc(p.title)}" placeholder="Título" aria-label="Título"><input class="art" id="hArt" value="${esc(p.artist)}" placeholder="Artista" aria-label="Artista"><span class="chip ${p.status}">${{ready:"Lista",error:"Error",queued:"En cola",processing:"Procesando"}[p.status]}</span><button class="danger ghost" id="bDel">Eliminar</button></div><div id="body"></div>`;
+    $("#hTitle").onchange=e=>{p.title=e.target.value;save()};$("#hArt").onchange=e=>{p.artist=e.target.value;save()};
+    $("#bDel").onclick=async()=>{if(confirm("¿Eliminar esta canción y sus archivos?")){await api(`/api/projects/${p.id}`,{method:"DELETE"});P.stop();S.id=null;S.p=null;ui.refreshList();ui.main()}};
+    ui.body()},
+  body(){const p=S.p,b=$("#body");if(!b)return;
+    if(p.status==="queued"||p.status==="processing")return ui.proc(b);
+    if(p.status==="error"){b.innerHTML=`<div class="card proc"><b class="err">No se pudo procesar</b><p class="err">${esc(p.error)}</p><button class="primary" id="bRetry">Reintentar</button></div>`;$("#bRetry").onclick=async()=>{await jpost(`/api/projects/${p.id}/retry`);poll()};return}
+    b.innerHTML=`
+    ${p.warning?`<div class="warn">${esc(p.warning)}</div>`:""}
+    <div id="stage" aria-label="Vista previa"><div class="dim"></div></div>
+    <div class="transport"><button class="primary" id="bPlay" style="width:92px">Reproducir</button><span class="time" id="tTime">0:00.0 / 0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posición"></div>
+    <div class="mix"><div><label>Instrumental</label><input type="range" id="vInst" min="0" max="1" step=".01" value="1"></div>
+      <div><label>Voz original (guía)</label><input type="range" id="vGuide" min="0" max="1" step=".01" value="0" ${p.has.vocals?"":"disabled"}></div></div>
+    <div class="tabs"><button data-t="edit">Editor</button><button data-t="exp">Exportar</button><button data-t="set">Ajustes</button></div><div id="tab"></div>`;
+    $("#bPlay").onclick=()=>P.toggle();
+    $("#seek").oninput=e=>P.seek(e.target.value/1000*P.dur);
+    $("#vInst").oninput=e=>P.vol(P.main,+e.target.value);$("#vGuide").oninput=e=>P.vol("vocals",+e.target.value);
+    $$(".tabs button").forEach(x=>x.onclick=()=>{S.tab=x.dataset.t;ui.tab()});
+    stage.build();stage.style();ui.tab();ui.transport();
+    if(P.loadedId!==p.id)P.load(p).then(()=>{ui.transport()}).catch(e=>toast("No se pudo cargar el audio: "+e.message))},
+  proc(b){const p=S.p,lv=p.live||{},pr=lv.progress;
+    b.innerHTML=`<div class="card proc"><b>${p.status==="queued"?"En cola — esperando su turno":esc(lv.stage||"Procesando")}</b>
+      <div class="bar ${pr==null?"ind":""}"><i style="width:${pr==null?"":Math.round(pr*100)+"%"}"></i></div>
+      <div class="muted">${pr!=null?Math.round(pr*100)+"% · ":""}${lv.elapsed!=null?"lleva "+Math.floor(lv.elapsed/60)+" min "+lv.elapsed%60+" s":""}</div>
+      <p class="muted">Dejá abierta la ventana negra del programa. La separación de voz puede tardar varios minutos en esta PC, pero una vez lista la canción queda guardada.</p></div>`},
+  transport(){const bp=$("#bPlay");if(!bp)return;bp.textContent=P.playing?"Pausar":"Reproducir";bp.classList.toggle("primary",!P.playing)},
+  tab(){$$(".tabs button").forEach(x=>x.classList.toggle("on",x.dataset.t===S.tab));const t=$("#tab");
+    if(S.tab==="edit")ui.edit(t);else if(S.tab==="exp")ui.exp(t);else ui.set(t)},
+  edit(t){const L=lines();
+    t.innerHTML=`<div class="toolbar"><button id="bLy">Buscar o pegar letra</button><button id="bTap" class="${S.tap?"tap-on":""}">Modo marcar (Espacio)</button><button id="bOffM">−0,1 s a todo</button><button id="bOffP">+0,1 s a todo</button><button id="bAdd">Agregar línea</button><span class="sp"></span><span class="muted" id="saved"></span></div>
+      <div class="muted" style="margin-bottom:10px">${S.tap?"Reproducí y tocá <b>Espacio</b> cuando empiece cada palabra marcada con borde punteado. <b>Retroceso</b> vuelve una palabra.":"Tocá una palabra para ajustar su inicio y fin. Con «Modo marcar» podés sincronizar la letra a mano mientras suena."}</div>
+      <div id="insp"></div><div id="lines"></div>`;
+    $("#bLy").onclick=openLyrics;$("#bAdd").onclick=()=>{const last=L[L.length-1],s=last?last.e+.2:0;L.push({s,e:s+2,words:spread(["Nueva","línea"],s,s+2)});ui.edit(t);save()};
+    $("#bTap").onclick=()=>{S.tap=!S.tap;if(S.tap)S.tapPos=firstUnsynced();ui.edit(t)};
+    const off=d=>{L.forEach(l=>{l.words.forEach(w=>{w.s=+Math.max(0,w.s+d).toFixed(3);w.e=+Math.max(w.s,w.e+d).toFixed(3)});fixLine(l)});stage.build();ui.edit(t);save()};
+    $("#bOffM").onclick=()=>off(-.1);$("#bOffP").onclick=()=>off(.1);
+    if(!L.length){$("#lines").innerHTML=`<div class="card muted">Todavía no hay letra. Usá «Buscar o pegar letra» para traerla de LRCLIB o pegarla.</div>`;return}
+    $("#lines").innerHTML=L.map((l,i)=>`<div class="ln" data-i="${i}"><button data-a="go" title="Ir a esta línea">▶</button><input class="t" data-a="s" value="${l.s.toFixed(2)}" aria-label="Inicio"><input data-a="txt" value="${esc(l.words.map(w=>w.t).join(" "))}" aria-label="Texto"><input class="t" data-a="e" value="${l.e.toFixed(2)}" aria-label="Fin"><button data-a="del" class="danger" title="Borrar línea">✕</button>
+      <div class="ws">${l.words.map((w,j)=>`<button class="wd" data-a="w" data-j="${j}">${esc(w.t)}<small>${w.s.toFixed(2)}</small></button>`).join("")}</div></div>`).join("");
+    $$(".ln",t).forEach(row=>{const i=+row.dataset.i,l=L[i];
+      row.onclick=e=>{const a=e.target.dataset.a;if(a==="go")P.seek(Math.max(0,l.s-.3));
+        else if(a==="del"){L.splice(i,1);stage.build();ui.edit(t);save()}
+        else if(a==="w"){S.sel=[i,+e.target.dataset.j];P.seek(Math.max(0,l.words[S.sel[1]].s-.2));ui.insp();markSel()}};
+      row.onchange=e=>{const a=e.target.dataset.a;
+        if(a==="txt"){setText(l,e.target.value)}else if(a==="s"||a==="e"){const v=parseFloat(e.target.value.replace(",","."));if(isNaN(v))return;rescale(l,a==="s"?v:l.s,a==="e"?v:l.e)}
+        stage.build();ui.edit(t);save()}});
+    ui.insp();markSel()},
+  insp(){const el=$("#insp");if(!el)return;if(!S.sel){el.innerHTML="";return}
+    const [i,j]=S.sel,w=lines()[i]?.words[j];if(!w){el.innerHTML="";return}
+    el.innerHTML=`<div class="insp"><b style="align-self:center">«${esc(w.t)}»</b><div><label>Inicio</label><input type="number" step=".01" id="iS" value="${w.s}"></div><div><label>Fin</label><input type="number" step=".01" id="iE" value="${w.e}"></div><button id="iNS">Inicio = ahora</button><button id="iNE">Fin = ahora</button><button class="ghost" id="iX">Cerrar</button></div>`;
+    const apply=(s,e)=>{w.s=+s;w.e=+Math.max(e,s+.03);fixLine(lines()[i]);stage.build();save();ui.edit($("#tab"));ui.insp();markSel()};
+    $("#iS").onchange=e=>apply(e.target.value,w.e);$("#iE").onchange=e=>apply(w.s,+e.target.value);
+    $("#iNS").onclick=()=>apply(P.time(),Math.max(w.e,P.time()+.1));$("#iNE").onclick=()=>apply(w.s,P.time());$("#iX").onclick=()=>{S.sel=null;ui.insp();markSel()}},
+  exp(t){const e=S.ex,sys=S.sys||{fonts:["Arial"]};
+    t.innerHTML=`<div class="grid2">
+      <div><label>Formato</label><select id="eRes">${Object.keys(RES).map(k=>`<option ${k===e.resolution?"selected":""} value="${k}">${k.replace("x"," × ")}${k==="1920x1080"?" (horizontal)":k==="1080x1920"?" (vertical)":""}</option>`).join("")}</select></div>
+      <div><label>Fondo</label><select id="eBg"><option value="color" ${e.bg_mode==="color"?"selected":""}>Color liso</option><option value="image" ${e.bg_mode==="image"?"selected":""}>Imagen</option></select></div>
+      <div id="eBgC" ${e.bg_mode==="color"?"":"hidden"}><label>Color de fondo</label><input type="color" id="eBgCol" value="${e.bg_color}"></div>
+      <div id="eBgI" ${e.bg_mode==="image"?"":"hidden"}><label>Imagen ${S.hasBg?"(ya subida)":""}</label><input type="file" id="eImg" accept="image/*"><label>Oscurecer la imagen</label><input type="range" id="eDim" min="0" max=".8" step=".05" value="${e.bg_dim}"></div>
+      <div><label>Fuente</label><select id="eFont">${sys.fonts.map(f=>`<option ${f===e.font?"selected":""}>${f}</option>`).join("")}</select></div>
+      <div><label>Tamaño del texto</label><input type="range" id="eSize" min=".6" max="1.4" step=".05" value="${e.size}"></div>
+      <div class="row"><div><label>Sin cantar</label><input type="color" id="eCu" value="${e.color_unsung}"></div><div><label>Cantada</label><input type="color" id="eCs" value="${e.color_sung}"></div><div><label>Borde</label><input type="color" id="eCo" value="${e.color_outline}"></div></div>
+      <div><label>Audio del video</label><select id="eAud"><option value="instrumental" ${e.audio_mode==="instrumental"?"selected":""}>Solo instrumental</option><option value="guide" ${e.audio_mode==="guide"?"selected":""}>Instrumental + voz guía</option><option value="original" ${e.audio_mode==="original"?"selected":""}>Canción original</option></select>
+        <label>Volumen de la voz guía</label><input type="range" id="eGv" min="0" max="1" step=".05" value="${e.guide_volume}"></div>
+      <div class="row" style="align-items:end"><label style="margin:0 0 6px"><input type="checkbox" id="eTitle" ${e.show_title?"checked":""}> Mostrar título al comienzo</label></div></div>
+    <div class="row" style="margin-top:18px"><button class="primary" id="eGo">Exportar video (.mp4)</button><div style="flex:1"><div class="bar" id="eBar" hidden><i></i></div><span id="eMsg" class="muted"></span></div></div>
+    <div id="eDone" class="row" style="margin-top:12px;flex-wrap:wrap"></div>`;
+    const bind=(id,k,cast=v=>v,ev="input")=>{const n=$(id);n.addEventListener(ev,()=>{S.ex[k]=cast(n.type==="checkbox"?n.checked:n.value);if(["resolution","lead_in"].includes(k))stage.build();stage.style()})};
+    bind("#eRes","resolution");bind("#eBgCol","bg_color");bind("#eDim","bg_dim",parseFloat);bind("#eFont","font");bind("#eSize","size",parseFloat);bind("#eCu","color_unsung");bind("#eCs","color_sung");bind("#eCo","color_outline");bind("#eAud","audio_mode");bind("#eGv","guide_volume",parseFloat);bind("#eTitle","show_title",v=>v,"change");
+    $("#eBg").onchange=ev=>{S.ex.bg_mode=ev.target.value;ui.exp(t);stage.style()};
+    $("#eImg").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const fd=new FormData();fd.append("file",f);await api(`/api/projects/${S.id}/background`,{method:"POST",body:fd});S.hasBg=true;S.bgv=Date.now();stage.style();toast("Imagen subida")};
+    $("#eGo").onclick=startExport;exportStatus()},
+  set(t){const p=S.p,sys=S.sys||{whisper_models:[]};
+    t.innerHTML=`<div class="card"><b>Volver a transcribir con Whisper</b><p class="muted">Repite el reconocimiento de la voz con otro modelo o idioma (tarda). Reemplaza los tiempos actuales.</p>
+      <div class="grid2"><div><label>Modelo</label><select id="sWh">${["large-v3-turbo","large-v3","medium","small","base","tiny"].map(m=>`<option>${m}</option>`).join("")}</select></div>
+      <div><label>Idioma</label><select id="sLg"><option value="">Detectar solo</option><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="fr">Francés</option><option value="it">Italiano</option><option value="de">Alemán</option></select></div></div>
+      <button id="sGo" style="margin-top:12px" class="danger">Transcribir de nuevo</button></div>
+      <div class="card" style="margin-top:14px"><b>Archivos de esta canción</b><div class="row" style="margin-top:10px;flex-wrap:wrap">
+        <a class="btn" href="/api/projects/${p.id}/lrc">Letra (.lrc)</a>
+        ${p.has.instrumental?`<a class="btn" href="/api/projects/${p.id}/stem/instrumental">Instrumental (.flac)</a>`:""}
+        ${p.has.vocals?`<a class="btn" href="/api/projects/${p.id}/stem/vocals">Voz (.flac)</a>`:""}
+        <button id="sOpen">Abrir carpeta</button></div>
+        <p class="muted" style="margin-bottom:0">Letra: ${esc({lrclib:"LRCLIB",manual:"pegada a mano",ninguna:"sin letra"}[p.lyrics_source]||p.lyrics_source)}${p.lyrics?.meta?" — "+esc(p.lyrics.meta.artist+" · "+p.lyrics.meta.title):""}</p></div>`;
+    $("#sGo").onclick=async()=>{if(!confirm("Se reemplazarán los tiempos actuales. ¿Seguir?"))return;P.stop();await jpost(`/api/projects/${p.id}/retry`,{whisper_model:$("#sWh").value,language:$("#sLg").value,redo_whisper:true});S.p=await api(`/api/projects/${p.id}`);ui.main();poll()};
+    $("#sOpen").onclick=()=>jpost(`/api/projects/${p.id}/open-folder`).then(r=>toast("Carpeta: "+r.path))}
+};
+function markSel(){$$(".wd").forEach(b=>{const r=b.closest(".ln"),i=+r.dataset.i,j=+b.dataset.j;b.classList.toggle("sel",!!S.sel&&S.sel[0]===i&&S.sel[1]===j);b.classList.toggle("next",S.tap&&S.tapPos[0]===i&&S.tapPos[1]===j)})}
+
+/* ---------- marcado a mano ---------- */
+function firstUnsynced(){const t=P.time(),L=lines();for(let i=0;i<L.length;i++)for(let j=0;j<L[i].words.length;j++)if(L[i].words[j].s>=t-.01)return[i,j];return[0,0]}
+function markWord(){const L=lines(),[i,j]=S.tapPos;if(!L[i]||!L[i].words[j])return;const t=+P.time().toFixed(3),w=L[i].words[j];w.s=t;w.e=+(t+.4).toFixed(3);
+  const prev=j>0?L[i].words[j-1]:(i>0?L[i-1].words[L[i-1].words.length-1]:null);
+  if(prev){prev.e=+Math.max(prev.s+.05,Math.min(t,prev.s+(j>0?2.5:1.2))).toFixed(3);}
+  L.forEach(fixLine);S.tapPos=j+1<L[i].words.length?[i,j+1]:(i+1<L.length?[i+1,0]:[i,j]);stage.build();ui.edit($("#tab"));save();
+  $$(".ln")[S.tapPos[0]]?.scrollIntoView({block:"center",behavior:"smooth"})}
+function unmark(){const L=lines();let[i,j]=S.tapPos;if(j>0)j--;else if(i>0){i--;j=L[i].words.length-1}S.tapPos=[i,j];P.seek(Math.max(0,L[i].words[j].s-1));markSel()}
+document.addEventListener("keydown",e=>{
+  if(["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName)||!S.p||S.p.status!=="ready")return;
+  if(e.code==="Space"){e.preventDefault();e.target.blur?.();if(S.tap&&S.tab==="edit"&&P.playing)markWord();else P.toggle()}
+  else if(e.code==="Backspace"&&S.tap){e.preventDefault();unmark()}
+  else if(e.code==="ArrowLeft")P.seek(P.time()-2);else if(e.code==="ArrowRight")P.seek(P.time()+2)});
+
+document.addEventListener("keyup",e=>{if(e.code==="Space"&&!["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName))e.preventDefault()});
+/* ---------- bucle de animación ---------- */
+let lastAct=-1;
+function loop(){const t=P.dur?P.time():0;
+  if(S.p?.status==="ready"){const tt=$("#tTime");if(tt)tt.textContent=fmt(t)+" / "+fmt(P.dur);
+    const sk=$("#seek");if(sk&&document.activeElement!==sk&&P.dur)sk.value=Math.round(t/P.dur*1000);
+    stage.frame(t);
+    const L=lines();let a=-1;L.forEach((l,i)=>{if(t>=l.s-.05&&t<l.e+.3)a=i});
+    if(a!==lastAct){lastAct=a;$$(".ln").forEach(r=>r.classList.toggle("act",+r.dataset.i===a));
+      if(a>=0&&P.playing&&!S.tap)$$(".ln")[a]?.scrollIntoView({block:"nearest",behavior:"smooth"})}
+    $$(".wd").forEach(b=>{const r=b.closest(".ln"),w=L[+r.dataset.i]?.words[+b.dataset.j];if(w)b.classList.toggle("on",t>=w.s&&t<w.e)})}
+  requestAnimationFrame(loop)}
+
+/* ---------- exportar ---------- */
+async function startExport(){try{await jpost(`/api/projects/${S.id}/export`,S.ex);$("#eGo").disabled=true;exportStatus()}catch(e){toast(e.message)}}
+async function exportStatus(){clearTimeout(exportStatus.h);if(!S.id||S.tab!=="exp")return;
+  const s=await api(`/api/projects/${S.id}/export`),bar=$("#eBar");if(!bar)return;
+  bar.hidden=s.state!=="running";$("i",bar).style.width=Math.round((s.progress||0)*100)+"%";$("#eGo").disabled=s.state==="running";
+  $("#eMsg").textContent=s.state==="running"?`Exportando… ${Math.round((s.progress||0)*100)}%`:s.state==="error"?"Falló: "+s.error:"";$("#eMsg").className=s.state==="error"?"err":"muted";
+  $("#eDone").innerHTML=s.state==="done"?`<a class="btn primary" href="/api/projects/${S.id}/export/file">Descargar ${esc(s.file)}</a><button id="eOpen">Abrir carpeta</button><button id="eAss">Subtítulos (.ass)</button>`:"";
+  if(s.state==="done"){$("#eOpen").onclick=()=>jpost(`/api/projects/${S.id}/open-folder`).then(r=>toast("Carpeta: "+r.path+"\\export"));
+    $("#eAss").onclick=async()=>{const r=await jpost(`/api/projects/${S.id}/ass`,S.ex);const b=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=(S.p.title||"karaoke")+".ass";a.click()}}
+  if(s.state==="running")exportStatus.h=setTimeout(exportStatus,1000)}
+
+/* ---------- diálogos ---------- */
+function openNew(){$("#nErr").textContent="";["nAudio","nInst","nVoc","nOrig"].forEach(i=>$("#"+i).value="");$("#dlgNew").showModal()}
+$("#btnNew").onclick=openNew;$("#nCancel").onclick=()=>$("#dlgNew").close();
+$$("#srcSeg button").forEach(b=>b.onclick=()=>{$$("#srcSeg button").forEach(x=>x.classList.toggle("on",x===b));const m=b.dataset.m;$("#fFile").hidden=m!=="file";$("#fYt").hidden=m!=="yt";$("#fStems").hidden=m!=="stems"});
+$("#nGo").onclick=async()=>{const m=$("#srcSeg .on").dataset.m,fd=new FormData(),err=$("#nErr");err.textContent="";
+  if(m==="file"){if(!$("#nAudio").files[0])return err.textContent="Elegí un archivo de audio.";fd.append("audio",$("#nAudio").files[0])}
+  else if(m==="yt"){if(!$("#nUrl").value.trim())return err.textContent="Pegá el link de YouTube.";fd.append("url",$("#nUrl").value.trim())}
+  else{if(!$("#nInst").files[0])return err.textContent="Subí al menos el instrumental.";fd.append("instrumental",$("#nInst").files[0]);if($("#nVoc").files[0])fd.append("vocals",$("#nVoc").files[0]);if($("#nOrig").files[0])fd.append("audio",$("#nOrig").files[0])}
+  fd.append("title",$("#nTitle").value);fd.append("artist",$("#nArtist").value);fd.append("language",$("#nLang").value);fd.append("lyrics_text",$("#nLyr").value);
+  fd.append("whisper_model",$("#nWh").value);fd.append("sep_model",$("#nSep").value);fd.append("sep_quality",$("#nQ").value);fd.append("transcribe",$("#nTr").checked?"1":"0");
+  $("#nGo").disabled=true;try{const p=await api("/api/projects",{method:"POST",body:fd});$("#dlgNew").close();["nTitle","nArtist","nLyr","nUrl"].forEach(i=>$("#"+i).value="");await openSong(p.id)}catch(e){err.textContent=e.message}finally{$("#nGo").disabled=false}};
+
+function openLyrics(){const p=S.p;$("#lyT").value=p.title;$("#lyA").value=p.artist;$("#lyRes").textContent="";$("#dlgLyr").showModal();if(p.title)lySearch()}
+$$("#lySeg button").forEach(b=>b.onclick=()=>{$$("#lySeg button").forEach(x=>x.classList.toggle("on",x===b));$("#lyS").hidden=b.dataset.m!=="s";$("#lyP").hidden=b.dataset.m!=="p"});
+$("#lyClose").onclick=()=>$("#dlgLyr").close();$("#lyGo").onclick=lySearch;
+async function lySearch(){const box=$("#lyRes");box.textContent="Buscando…";
+  try{const r=await jpost("/api/lyrics/search",{title:$("#lyT").value,artist:$("#lyA").value});
+    box.innerHTML=r.length?r.map(c=>{const d=S.p.duration?Math.round(c.duration-S.p.duration):null;
+      return `<div class="cand"><div><b>${esc(c.artist)} — ${esc(c.title)}</b><br><small>${c.has_synced?"con tiempos":"sin tiempos"} · ${Math.floor(c.duration/60)}:${String(Math.round(c.duration%60)).padStart(2,"0")}${d!=null?` (${d>=0?"+":""}${d} s vs. tu audio)`:""}${c.album?" · "+esc(c.album):""}</small><br><small>${esc(c.preview)}</small></div><button class="primary" data-id="${c.id}">Usar esta</button></div>`}).join(""):"No hay resultados. Probá con otro título o pegá el texto.";
+    $$("#lyRes button").forEach(b=>b.onclick=()=>lyApply({lrclib_id:+b.dataset.id}))}catch(e){box.innerHTML=`<span class="err">${esc(e.message)}</span>`}}
+$("#lyUse").onclick=()=>lyApply({text:$("#lyTxt").value});
+async function lyApply(body){try{const p=await jpost(`/api/projects/${S.id}/lyrics`,body);S.p=p;$("#dlgLyr").close();stage.build();ui.tab();toast(p.realigned?"Letra aplicada y alineada con la voz":"Letra aplicada: ajustá los tiempos")}catch(e){toast(e.message)}}
+
+/* ---------- navegación y sondeo ---------- */
+async function openSong(id){S.id=id;S.sel=null;S.tap=false;S.tab="edit";P.pause();S.p=await api(`/api/projects/${id}`);
+  S.hasBg=!!S.p.has_bg;
+  ui.main();ui.refreshList()}
+async function poll(){try{await ui.refreshList();
+  if(S.id&&S.p&&["queued","processing"].includes(S.p.status)){const p=await api(`/api/projects/${S.id}`),was=S.p.status;S.p=p;
+    if(p.status==="ready"||p.status==="error"){P.loadedId=null;ui.main()}else ui.body()}}catch{}}
+setInterval(poll,1500);
+api("/api/system").then(s=>S.sys=s).catch(()=>{});
+ui.refreshList();loop();
+</script>
+</body>
+</html>
