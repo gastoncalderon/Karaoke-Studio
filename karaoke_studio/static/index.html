@@ -187,7 +187,7 @@ const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+":"+(t%60).toFixed(1).p
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),2600)};
 
 /* ---------- estado ---------- */
-const EXDEF={resolution:"1920x1080",bg_mode:"color",bg_color:"#1b1e2e",bg_dim:.35,font:"Arial",size:1,color_unsung:"#ffffff",color_sung:"#ffc233",color_outline:"#000000",audio_mode:"instrumental",guide_volume:.35,show_title:true,lead_in:4,bg_fit:"cover",bg_zoom:1,bg_x:0,bg_y:0,bg_blur:0};
+const EXDEF={resolution:"1920x1080",bg_mode:"color",bg_color:"#1b1e2e",bg_dim:.35,font:"Arial",size:1,color_unsung:"#ffffff",color_sung:"#ffc233",color_outline:"#000000",audio_mode:"instrumental",guide_volume:.35,show_title:true,lead_in:4,swap_rows:false,bg_fit:"cover",bg_zoom:1,bg_x:0,bg_y:0,bg_blur:0};
 const S={list:[],id:null,p:null,tab:"edit",sel:null,tap:false,tapPos:[0,0],saveT:null,newIdx:null,bgNat:null,rows:[],ex:{...EXDEF}};
 const RES={"1920x1080":[1920,1080],"1280x720":[1280,720],"1080x1920":[1080,1920],"1080x1080":[1080,1080]};
 
@@ -298,7 +298,7 @@ const stage={sched:null,els:[],lastKey:"",
     const end=()=>{d=null};st.addEventListener("pointerup",end);st.addEventListener("pointercancel",end);
     st.addEventListener("wheel",ev=>{if(!on())return;ev.preventDefault();setBg("bg_zoom",+clamp((+S.ex.bg_zoom||1)*(ev.deltaY<0?1.06:1/1.06),.25,4).toFixed(3))},{passive:false})},
   frame(t){const st=$("#stage");if(!st||!this.sched)return;const L=lines(),{ap,gn}=this.sched,fsBase=st.clientHeight*.085*S.ex.size;
-    const vis=[null,null];L.forEach((l,i)=>{if(t>=ap[i]&&t<gn[i])vis[i%2]=i});
+    const sw=S.ex.swap_rows?1:0,vis=[null,null];L.forEach((l,i)=>{if(t>=ap[i]&&t<gn[i])vis[(i+sw)%2]=i});
     let key=vis.join(",")+"|"+fsBase.toFixed(1)+"|"+L.length+"|"+(S.p?.title||"");
     const showTitle=S.ex.show_title&&L.length&&t<ap[0]-.2&&t>.3&&ap[0]>=2.5;key+="|"+showTitle;
     if(key!==this.lastKey){this.lastKey=key;$$(".slot,.ttl",st).forEach(n=>n.remove());
@@ -419,11 +419,12 @@ const ui={
       <div class="row"><div><label>Sin cantar</label><input type="color" id="eCu" value="${e.color_unsung}"></div><div><label>Cantada</label><input type="color" id="eCs" value="${e.color_sung}"></div><div><label>Borde</label><input type="color" id="eCo" value="${e.color_outline}"></div></div>
       <div><label>Audio del video</label><select id="eAud"><option value="instrumental" ${e.audio_mode==="instrumental"?"selected":""}>Solo instrumental</option><option value="guide" ${e.audio_mode==="guide"?"selected":""}>Instrumental + voz guía</option><option value="original" ${e.audio_mode==="original"?"selected":""}>Canción original</option></select>
         <label>Volumen de la voz guía</label><input type="range" id="eGv" min="0" max="1" step=".05" value="${e.guide_volume}"></div>
-      <div class="row" style="align-items:end"><label style="margin:0 0 6px"><input type="checkbox" id="eTitle" ${e.show_title?"checked":""}> Mostrar título al comienzo</label></div></div>
+      <div class="row" style="align-items:end"><label style="margin:0 0 6px"><input type="checkbox" id="eTitle" ${e.show_title?"checked":""}> Mostrar título al comienzo</label></div>
+      <div class="row" style="align-items:end"><label style="margin:0 0 6px" title="Las líneas se alternan: una arriba y la siguiente abajo. Si la primera frase te queda abajo (por ejemplo por una cuenta de 1, 2, 3), marcá esto."><input type="checkbox" id="eSwap" ${e.swap_rows?"checked":""}> Invertir arriba/abajo (la primera frase queda abajo)</label></div></div>
     <div class="row" style="margin-top:18px"><button class="primary" id="eGo">Exportar video (.mp4)</button><div style="flex:1"><div class="bar" id="eBar" hidden><i></i></div><span id="eMsg" class="muted"></span></div></div>
     <div id="eDone" class="row" style="margin-top:12px;flex-wrap:wrap"></div>`;
     const bind=(id,k,cast=v=>v,ev="input")=>{const n=$(id);n.addEventListener(ev,()=>{S.ex[k]=cast(n.type==="checkbox"?n.checked:n.value);if(["resolution","lead_in"].includes(k))stage.build();stage.style();saveEx()})};
-    bind("#eRes","resolution");bind("#eBgCol","bg_color");bind("#eDim","bg_dim",parseFloat);bind("#eFont","font");bind("#eSize","size",parseFloat);bind("#eCu","color_unsung");bind("#eCs","color_sung");bind("#eCo","color_outline");bind("#eAud","audio_mode");bind("#eGv","guide_volume",parseFloat);bind("#eTitle","show_title",v=>v,"change");
+    bind("#eRes","resolution");bind("#eBgCol","bg_color");bind("#eDim","bg_dim",parseFloat);bind("#eFont","font");bind("#eSize","size",parseFloat);bind("#eCu","color_unsung");bind("#eCs","color_sung");bind("#eCo","color_outline");bind("#eAud","audio_mode");bind("#eGv","guide_volume",parseFloat);bind("#eTitle","show_title",v=>v,"change");bind("#eSwap","swap_rows",v=>v,"change");
     bind("#eFit","bg_fit");bind("#eZoom","bg_zoom",parseFloat);bind("#eBgX","bg_x",parseFloat);bind("#eBgY","bg_y",parseFloat);bind("#eBlur","bg_blur",parseFloat);
     $("#eFont").addEventListener("change",()=>ensureFont(S.ex.font));
     $("#eFontQ").oninput=ev=>{const q=ev.target.value.trim().toLowerCase();$$("#eFont option").forEach(o=>o.hidden=!!q&&!o.value.toLowerCase().includes(q))};
