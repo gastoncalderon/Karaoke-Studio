@@ -12,7 +12,7 @@ DEFAULTS = {"resolution": "1920x1080", "bg_mode": "color", "bg_color": "#1b1e2e"
             "font": "Arial", "size": 1.0, "color_unsung": "#ffffff", "color_sung": "#ffc233",
             "color_outline": "#000000", "audio_mode": "instrumental", "guide_volume": 0.35,
             "show_title": True, "lead_in": 4.0,
-            "bg_fit": "cover", "bg_zoom": 1.0, "bg_x": 0.0, "bg_y": 0.0, "bg_blur": 0.0}
+            "swap_rows": False, "bg_fit": "cover", "bg_zoom": 1.0, "bg_x": 0.0, "bg_y": 0.0, "bg_blur": 0.0}
 
 
 def _bgr(hex_color: str) -> str:
@@ -86,7 +86,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         maxw = W * 0.9
         if text_len * size * 0.55 > maxw:
             fs = max(int(size * 0.55), int(maxw / (text_len * 0.55)))
-        y = int(H * (0.40 if i % 2 == 0 else 0.62))
+        y = int(H * (0.40 if (i + (1 if o.get("swap_rows") else 0)) % 2 == 0 else 0.62))
         tags = [f"{{\\an5\\pos({W // 2},{y})\\fs{fs}\\fad(150,100)}}"]
         cursor = _cs(appear[i])
         first = _cs(l["words"][0]["s"])
