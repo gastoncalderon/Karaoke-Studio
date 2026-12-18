@@ -71,7 +71,7 @@ main{overflow:auto;padding:20px 26px 60px;min-width:0}
 .toolbar .sp{flex:1}
 .tap-on{background:var(--accent)!important;color:var(--accent-ink)!important;border-color:var(--accent)!important}
 #lines{display:flex;flex-direction:column;gap:6px}
-.ln{display:grid;grid-template-columns:34px 74px 1fr 74px 34px;gap:6px;align-items:center;padding:7px;border:1px solid transparent;border-radius:10px;background:var(--panel)}
+.ln{display:grid;grid-template-columns:34px 74px 1fr 74px auto;gap:6px;align-items:center;padding:7px;border:1px solid transparent;border-radius:10px;background:var(--panel)}
 .ln.act{border-color:var(--accent)}
 .ln input{padding:5px 7px}
 .ln input.t{font-variant-numeric:tabular-nums;text-align:center;color:var(--muted)}
@@ -80,6 +80,10 @@ main{overflow:auto;padding:20px 26px 60px;min-width:0}
 .wd{padding:2px 8px;font-size:13px;border-radius:6px;background:var(--bg)}
 .wd.sel{border-color:var(--accent);color:var(--accent)} .wd.next{outline:2px dashed var(--accent)} .wd.on{background:#3a3320}
 .wd small{color:var(--muted);margin-left:5px;font-variant-numeric:tabular-nums}
+.acts{display:flex;gap:4px}.acts button{padding:5px 9px}
+[hidden]{display:none!important}
+.bgimg{position:absolute;max-width:none;pointer-events:none;user-select:none}
+#stage.pan{cursor:grab;touch-action:none}#stage.pan:active{cursor:grabbing}
 .insp{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;margin-bottom:10px;background:var(--panel)}
 .insp div{width:92px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 22px}
@@ -183,8 +187,8 @@ const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+":"+(t%60).toFixed(1).p
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),2600)};
 
 /* ---------- estado ---------- */
-const S={list:[],id:null,p:null,tab:"edit",sel:null,tap:false,tapPos:[0,0],saveT:null,
-  ex:{resolution:"1920x1080",bg_mode:"color",bg_color:"#1b1e2e",bg_dim:.35,font:"Arial",size:1,color_unsung:"#ffffff",color_sung:"#ffc233",color_outline:"#000000",audio_mode:"instrumental",guide_volume:.35,show_title:true,lead_in:4}};
+const EXDEF={resolution:"1920x1080",bg_mode:"color",bg_color:"#1b1e2e",bg_dim:.35,font:"Arial",size:1,color_unsung:"#ffffff",color_sung:"#ffc233",color_outline:"#000000",audio_mode:"instrumental",guide_volume:.35,show_title:true,lead_in:4,bg_fit:"cover",bg_zoom:1,bg_x:0,bg_y:0,bg_blur:0};
+const S={list:[],id:null,p:null,tab:"edit",sel:null,tap:false,tapPos:[0,0],saveT:null,newIdx:null,bgNat:null,rows:[],ex:{...EXDEF}};
 const RES={"1920x1080":[1920,1080],"1280x720":[1280,720],"1080x1920":[1080,1920],"1080x1080":[1080,1080]};
 
 /* ---------- reproductor (Web Audio, sincronizado) ---------- */
@@ -221,13 +225,52 @@ const lines=()=>S.p?.lines||[];
 function fixLine(l){if(!l.words.length)return;l.s=l.words[0].s;l.e=l.words[l.words.length-1].e}
 function spread(texts,s,e){const w=texts.map(t=>t.length+1),tot=w.reduce((a,b)=>a+b,0)||1;let t=s;return texts.map((x,i)=>{const d=(e-s)*w[i]/tot,o={t:x,s:+t.toFixed(3),e:+(t+d).toFixed(3)};t+=d;return o})}
 function setText(l,txt){const ws=txt.trim().split(/\s+/).filter(Boolean);if(!ws.length)return;
-  if(ws.length===l.words.length)ws.forEach((t,i)=>l.words[i].t=t);else l.words=spread(ws,l.s,Math.max(l.e,l.s+.3));fixLine(l)}
+  const old=l.words,n=old.length,m=ws.length;
+  if(m===n){ws.forEach((t,i)=>old[i].t=t);fixLine(l);return}
+  let a=0;while(a<n&&a<m&&old[a].t===ws[a])a++;
+  let b=0;while(b<n-a&&b<m-a&&old[n-1-b].t===ws[m-1-b])b++;
+  const mid=ws.slice(a,m-b),k=mid.length;let s0,e0;
+  if(n-a-b>0){s0=old[a].s;e0=old[n-b-1].e}
+  else{const need=.25*k,pv=a>0?old[a-1]:null,nx=a<n?old[a]:null; // palabra(s) nueva(s) entre dos que ya tienen tiempo
+    if(pv&&nx){s0=pv.e;e0=nx.s;const gap=e0-s0;if(gap<need){const take=Math.min(need-gap,.5*(pv.e-pv.s));pv.e=+(pv.e-take).toFixed(3);s0=pv.e}}
+    else if(pv){s0=pv.e;e0=s0+need}
+    else{s0=nx.s;const take=Math.min(need,.5*(nx.e-nx.s));nx.s=+(nx.s+take).toFixed(3);e0=nx.s}}
+  const fresh=k?spread(mid,s0,Math.max(e0,s0+.05*k)):[];
+  l.words=[...old.slice(0,a),...fresh,...old.slice(n-b)];fixLine(l)}
 function rescale(l,ns,ne){const a=l.s,b=l.e,k=b>a?(ne-ns)/(b-a):1;l.words.forEach(w=>{w.s=+(ns+(w.s-a)*k).toFixed(3);w.e=+(ns+(w.e-a)*k).toFixed(3)});if(b<=a)l.words=spread(l.words.map(w=>w.t),ns,ne);fixLine(l)}
 function schedule(L,lead){const n=L.length,ap=[],gn=[];
   L.forEach((l,i)=>{const free=i>=2?L[i-2].e+.15:0;ap.push(Math.max(0,Math.min(Math.max(free,l.s-lead),l.s-.05)))});
   L.forEach((l,i)=>{let g=l.e+.15;if(i+2<n)g=Math.min(g,Math.max(ap[i+2],l.e));gn.push(Math.max(g,l.e))});return{ap,gn}}
 function save(){clearTimeout(S.saveT);$("#saved")&&($("#saved").textContent="Guardando…");
   S.saveT=setTimeout(async()=>{try{await api(`/api/projects/${S.id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({lines:S.p.lines,title:S.p.title,artist:S.p.artist})});$("#saved")&&($("#saved").textContent="Guardado")}catch(e){toast("No se pudo guardar: "+e.message)}},700)}
+
+/* ---------- deshacer, ajuste de fondo, fuentes, líneas nuevas ---------- */
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const U={st:[],
+  snap(){if(!S.p)return;this.st.push(JSON.stringify(S.p.lines));if(this.st.length>40)this.st.shift();const b=$("#bUndo");if(b)b.disabled=false},
+  undo(){const s=this.st.pop();if(!s){toast("No hay nada para deshacer");return}
+    S.p.lines=JSON.parse(s);S.sel=null;stage.build();if(S.tab==="edit"&&$("#tab"))ui.edit($("#tab"));save();toast("Deshecho")},
+  reset(){this.st=[]}};
+function bgGeom(iw,ih,W,H,e){const z=clamp(+e.bg_zoom||1,.1,8);let w,h;
+  if(e.bg_fit==="stretch"){w=W*z;h=H*z}else{const s=e.bg_fit==="contain"?Math.min(W/iw,H/ih):Math.max(W/iw,H/ih);w=iw*s*z;h=ih*s*z}
+  w=Math.max(1,Math.round(w));h=Math.max(1,Math.round(h));
+  return{w,h,x:Math.round((W-w)/2+(+e.bg_x||0)/100*W),y:Math.round((H-h)/2+(+e.bg_y||0)/100*H)}}
+function saveEx(){const id=S.id;if(!id)return;const ex={...S.ex};if(S.p)S.p.ex=ex;saveEx.h=saveEx.h||{};clearTimeout(saveEx.h[id]);
+  saveEx.h[id]=setTimeout(()=>api(`/api/projects/${id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({ex})}).catch(()=>{}),800)}
+function setBg(k,v){S.ex[k]=v;stage.style();const m={bg_zoom:"#eZoom",bg_x:"#eBgX",bg_y:"#eBgY"}[k],n=m&&$(m);if(n)n.value=v;saveEx()}
+const loadedFonts=new Set();
+async function ensureFont(name){if(!name||loadedFonts.has(name)||!S.sys?.custom_fonts?.includes(name))return;loadedFonts.add(name);
+  try{const ff=new FontFace(name,`url(/api/fontfile?family=${encodeURIComponent(name)})`);await ff.load();document.fonts.add(ff);stage.lastKey="";stage.style()}catch{loadedFonts.delete(name)}}
+function rowHtml(l,i,last){return `<div class="ln" data-i="${i}"><button data-a="go" title="Ir a esta línea">▶</button><input class="t" data-a="s" value="${l.s.toFixed(2)}" aria-label="Inicio"><input data-a="txt" value="${esc(l.words.map(w=>w.t).join(" "))}" aria-label="Texto"><input class="t" data-a="e" value="${l.e.toFixed(2)}" aria-label="Fin"><div class="acts"><button data-a="add" title="Insertar una línea nueva debajo">＋</button><button data-a="merge" title="Unir con la línea de abajo" ${last?"disabled":""}>⤓</button><button data-a="del" class="danger" title="Borrar línea">✕</button></div>
+  <div class="ws">${wordsHtml(l)}</div></div>`}
+function wordsHtml(l){return l.words.map((w,j)=>`<button class="wd" data-a="w" data-j="${j}">${esc(w.t)}<small>${w.s.toFixed(2)}</small></button>`).join("")}
+function refreshRow(row,l){const q=a=>row.querySelector(`[data-a="${a}"]`);q("s").value=l.s.toFixed(2);q("e").value=l.e.toFixed(2);q("txt").value=l.words.map(w=>w.t).join(" ");$(".ws",row).innerHTML=wordsHtml(l)}
+function gapAfter(i){const L=lines(),a=L[i],n=L[i+1],s=+(a.e+.1).toFixed(2);let e=s+2;if(n&&e>n.s-.05)e=Math.max(s+.3,n.s-.05);return[s,+e.toFixed(2)]}
+function insertLine(idx,s,e,text,skipSnap){const L=lines();if(!skipSnap)U.snap();
+  L.splice(idx,0,{s,e,words:spread((text||"Nueva línea").split(/\s+/),s,e)});S.sel=null;S.newIdx=idx;stage.build();ui.edit($("#tab"));save()}
+function insertAtPlayhead(){const L=lines(),t=+P.time().toFixed(2);let idx=L.findIndex(l=>l.s>t);if(idx<0)idx=L.length;
+  const n=L[idx];let e=t+2;if(n&&e>n.s-.05)e=Math.max(t+.3,n.s-.05);insertLine(idx,t,+e.toFixed(2))}
+function mergeNext(i){const L=lines();if(i>=L.length-1)return;U.snap();L[i].words=L[i].words.concat(L[i+1].words);L.splice(i+1,1);fixLine(L[i]);S.sel=null;stage.build();ui.edit($("#tab"));save()}
 
 /* ---------- escenario ---------- */
 const stage={sched:null,els:[],lastKey:"",
@@ -236,8 +279,24 @@ const stage={sched:null,els:[],lastKey:"",
     const maxH=H>W?420:300;st.style.aspectRatio=`${W}/${H}`;st.style.width=`min(100%, ${Math.round(maxH*W/H)}px)`;
     st.style.setProperty("--sung",e.color_sung);st.style.setProperty("--unsung",e.color_unsung);st.style.setProperty("--outline",e.color_outline);st.style.setProperty("--stagebg",e.bg_color);
     st.style.fontFamily=`"${e.font}",sans-serif`;
-    const img=e.bg_mode==="image"?`/api/projects/${S.id}/bg?v=${S.bgv||0}`:"";
-    st.style.backgroundImage=img&&S.hasBg?`url(${img})`:"none";$(".dim",st).style.opacity=e.bg_mode==="image"&&S.hasBg?e.bg_dim:0;this.lastKey=""},
+    st.classList.toggle("pan",e.bg_mode==="image"&&S.hasBg&&S.tab==="exp");
+    this.bg();this.lastKey=""},
+  bg(){const st=$("#stage"),im=st&&$(".bgimg",st);if(!im)return;const e=S.ex;
+    if(e.bg_mode!=="image"||!S.hasBg){im.hidden=true;return}
+    const src=`/api/projects/${S.id}/bg?v=${S.bgv||0}`;
+    if(!S.bgNat||S.bgNat.src!==src){const nat={src,w:0,h:0};S.bgNat=nat;const img=new Image();img.onload=()=>{nat.w=img.naturalWidth;nat.h=img.naturalHeight;if(S.bgNat===nat)stage.bg()};img.src=src;im.hidden=true;return}
+    if(!S.bgNat.w){im.hidden=true;return}
+    if(im.getAttribute("src")!==src)im.setAttribute("src",src);
+    const[W,H]=RES[e.resolution],g=bgGeom(S.bgNat.w,S.bgNat.h,W,H,e);
+    im.hidden=false;im.style.left=g.x/W*100+"%";im.style.top=g.y/H*100+"%";im.style.width=g.w/W*100+"%";im.style.height=g.h/H*100+"%";
+    const bl=(+e.bg_blur||0)*st.clientHeight/1080;
+    im.style.filter=(bl>0?`blur(${bl.toFixed(2)}px) `:"")+`brightness(${(1-(+e.bg_dim||0)).toFixed(3)})`},
+  bind(){const st=$("#stage");if(!st)return;let d=null;const on=()=>S.tab==="exp"&&S.ex.bg_mode==="image"&&S.hasBg;
+    st.addEventListener("pointerdown",ev=>{if(!on())return;d={x:ev.clientX,y:ev.clientY,bx:+S.ex.bg_x||0,by:+S.ex.bg_y||0};st.setPointerCapture(ev.pointerId)});
+    st.addEventListener("pointermove",ev=>{if(!d)return;const r=st.getBoundingClientRect();
+      setBg("bg_x",+clamp(d.bx+(ev.clientX-d.x)/r.width*100,-100,100).toFixed(1));setBg("bg_y",+clamp(d.by+(ev.clientY-d.y)/r.height*100,-100,100).toFixed(1))});
+    const end=()=>{d=null};st.addEventListener("pointerup",end);st.addEventListener("pointercancel",end);
+    st.addEventListener("wheel",ev=>{if(!on())return;ev.preventDefault();setBg("bg_zoom",+clamp((+S.ex.bg_zoom||1)*(ev.deltaY<0?1.06:1/1.06),.25,4).toFixed(3))},{passive:false})},
   frame(t){const st=$("#stage");if(!st||!this.sched)return;const L=lines(),{ap,gn}=this.sched,fsBase=st.clientHeight*.085*S.ex.size;
     const vis=[null,null];L.forEach((l,i)=>{if(t>=ap[i]&&t<gn[i])vis[i%2]=i});
     let key=vis.join(",")+"|"+fsBase.toFixed(1)+"|"+L.length+"|"+(S.p?.title||"");
@@ -272,7 +331,7 @@ const ui={
     if(p.status==="error"){b.innerHTML=`<div class="card proc"><b class="err">No se pudo procesar</b><p class="err">${esc(p.error)}</p><button class="primary" id="bRetry">Reintentar</button></div>`;$("#bRetry").onclick=async()=>{await jpost(`/api/projects/${p.id}/retry`);poll()};return}
     b.innerHTML=`
     ${p.warning?`<div class="warn">${esc(p.warning)}</div>`:""}
-    <div id="stage" aria-label="Vista previa"><div class="dim"></div></div>
+    <div id="stage" aria-label="Vista previa"><img class="bgimg" alt="" hidden draggable="false"></div>
     <div class="transport"><button class="primary" id="bPlay" style="width:92px">Reproducir</button><span class="time" id="tTime">0:00.0 / 0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posición"></div>
     <div class="mix"><div><label>Instrumental</label><input type="range" id="vInst" min="0" max="1" step=".01" value="1"></div>
       <div><label>Voz original (guía)</label><input type="range" id="vGuide" min="0" max="1" step=".01" value="0" ${p.has.vocals?"":"disabled"}></div></div>
@@ -280,8 +339,8 @@ const ui={
     $("#bPlay").onclick=()=>P.toggle();
     $("#seek").oninput=e=>P.seek(e.target.value/1000*P.dur);
     $("#vInst").oninput=e=>P.vol(P.main,+e.target.value);$("#vGuide").oninput=e=>P.vol("vocals",+e.target.value);
-    $$(".tabs button").forEach(x=>x.onclick=()=>{S.tab=x.dataset.t;ui.tab()});
-    stage.build();stage.style();ui.tab();ui.transport();
+    $$(".tabs button").forEach(x=>x.onclick=()=>{S.tab=x.dataset.t;ui.tab();stage.style()});
+    stage.build();stage.style();stage.bind();ui.tab();ui.transport();
     if(P.loadedId!==p.id)P.load(p).then(()=>{ui.transport()}).catch(e=>toast("No se pudo cargar el audio: "+e.message))},
   proc(b){const p=S.p,lv=p.live||{},pr=lv.progress;
     b.innerHTML=`<div class="card proc"><b>${p.status==="queued"?"En cola — esperando su turno":esc(lv.stage||"Procesando")}</b>
@@ -292,37 +351,70 @@ const ui={
   tab(){$$(".tabs button").forEach(x=>x.classList.toggle("on",x.dataset.t===S.tab));const t=$("#tab");
     if(S.tab==="edit")ui.edit(t);else if(S.tab==="exp")ui.exp(t);else ui.set(t)},
   edit(t){const L=lines();
-    t.innerHTML=`<div class="toolbar"><button id="bLy">Buscar o pegar letra</button><button id="bTap" class="${S.tap?"tap-on":""}">Modo marcar (Espacio)</button><button id="bOffM">−0,1 s a todo</button><button id="bOffP">+0,1 s a todo</button><button id="bAdd">Agregar línea</button><span class="sp"></span><span class="muted" id="saved"></span></div>
-      <div class="muted" style="margin-bottom:10px">${S.tap?"Reproducí y tocá <b>Espacio</b> cuando empiece cada palabra marcada con borde punteado. <b>Retroceso</b> vuelve una palabra.":"Tocá una palabra para ajustar su inicio y fin. Con «Modo marcar» podés sincronizar la letra a mano mientras suena."}</div>
+    t.innerHTML=`<div class="toolbar"><button id="bLy">Buscar o pegar letra</button><button id="bTap" class="${S.tap?"tap-on":""}">Modo marcar (Espacio)</button><button id="bOffM">−0,1 s a todo</button><button id="bOffP">+0,1 s a todo</button></div>
+      <div class="toolbar"><button id="bHere" title="Crea una línea justo donde está la reproducción">Insertar línea aquí (posición actual)</button><button id="bAdd">Agregar al final</button><button id="bSort" title="Reordena las líneas según su tiempo de inicio">Ordenar por tiempo</button><button id="bUndo" ${U.st.length?"":"disabled"}>Deshacer (Ctrl+Z)</button><span class="sp"></span><span class="muted" id="saved"></span></div>
+      <div class="muted" style="margin-bottom:10px">${S.tap?"Reproducí y tocá <b>Espacio</b> cuando empiece cada palabra marcada con borde punteado. <b>Retroceso</b> vuelve una palabra.":"Tocá una palabra para ajustar su inicio y fin. Con «Modo marcar» podés sincronizar la letra a mano mientras suena."}<br>Para agregar líneas: <b>＋</b> inserta una debajo de esa línea, <b>Enter</b> dentro de un texto crea la siguiente, y «Insertar línea aquí» la pone en el momento que suena. <b>⤓</b> une con la de abajo.</div>
       <div id="insp"></div><div id="lines"></div>`;
-    $("#bLy").onclick=openLyrics;$("#bAdd").onclick=()=>{const last=L[L.length-1],s=last?last.e+.2:0;L.push({s,e:s+2,words:spread(["Nueva","línea"],s,s+2)});ui.edit(t);save()};
+    $("#bLy").onclick=openLyrics;
+    $("#bHere").onclick=insertAtPlayhead;
+    $("#bAdd").onclick=()=>{const last=L[L.length-1],s=last?+(last.e+.2).toFixed(2):0;insertLine(L.length,s,+(s+2).toFixed(2))};
+    $("#bSort").onclick=()=>{U.snap();L.sort((a,b)=>a.s-b.s);S.sel=null;stage.build();ui.edit(t);save();toast("Líneas ordenadas por tiempo")};
+    $("#bUndo").onclick=()=>U.undo();
     $("#bTap").onclick=()=>{S.tap=!S.tap;if(S.tap)S.tapPos=firstUnsynced();ui.edit(t)};
-    const off=d=>{L.forEach(l=>{l.words.forEach(w=>{w.s=+Math.max(0,w.s+d).toFixed(3);w.e=+Math.max(w.s,w.e+d).toFixed(3)});fixLine(l)});stage.build();ui.edit(t);save()};
+    const off=d=>{U.snap();L.forEach(l=>{l.words.forEach(w=>{w.s=+Math.max(0,w.s+d).toFixed(3);w.e=+Math.max(w.s,w.e+d).toFixed(3)});fixLine(l)});stage.build();ui.edit(t);save()};
     $("#bOffM").onclick=()=>off(-.1);$("#bOffP").onclick=()=>off(.1);
-    if(!L.length){$("#lines").innerHTML=`<div class="card muted">Todavía no hay letra. Usá «Buscar o pegar letra» para traerla de LRCLIB o pegarla.</div>`;return}
-    $("#lines").innerHTML=L.map((l,i)=>`<div class="ln" data-i="${i}"><button data-a="go" title="Ir a esta línea">▶</button><input class="t" data-a="s" value="${l.s.toFixed(2)}" aria-label="Inicio"><input data-a="txt" value="${esc(l.words.map(w=>w.t).join(" "))}" aria-label="Texto"><input class="t" data-a="e" value="${l.e.toFixed(2)}" aria-label="Fin"><button data-a="del" class="danger" title="Borrar línea">✕</button>
-      <div class="ws">${l.words.map((w,j)=>`<button class="wd" data-a="w" data-j="${j}">${esc(w.t)}<small>${w.s.toFixed(2)}</small></button>`).join("")}</div></div>`).join("");
-    $$(".ln",t).forEach(row=>{const i=+row.dataset.i,l=L[i];
-      row.onclick=e=>{const a=e.target.dataset.a;if(a==="go")P.seek(Math.max(0,l.s-.3));
-        else if(a==="del"){L.splice(i,1);stage.build();ui.edit(t);save()}
-        else if(a==="w"){S.sel=[i,+e.target.dataset.j];P.seek(Math.max(0,l.words[S.sel[1]].s-.2));ui.insp();markSel()}};
-      row.onchange=e=>{const a=e.target.dataset.a;
-        if(a==="txt"){setText(l,e.target.value)}else if(a==="s"||a==="e"){const v=parseFloat(e.target.value.replace(",","."));if(isNaN(v))return;rescale(l,a==="s"?v:l.s,a==="e"?v:l.e)}
-        stage.build();ui.edit(t);save()}});
-    ui.insp();markSel()},
+    S.rows=[];lastAct=-1;
+    if(!L.length){$("#lines").innerHTML=`<div class="card muted">Todavía no hay letra. Usá «Buscar o pegar letra» para traerla de LRCLIB o pegarla, o «Agregar al final» para escribirla vos.</div>`;return}
+    $("#lines").innerHTML=L.map((l,i)=>rowHtml(l,i,i===L.length-1)).join("");
+    S.rows=$$(".ln",t);
+    S.rows.forEach(row=>{const i=+row.dataset.i,l=L[i];
+      row.onclick=e=>{const b=e.target.closest("button");if(!b)return;const a=b.dataset.a;
+        if(a==="go")P.seek(Math.max(0,l.s-.3));
+        else if(a==="del"){U.snap();L.splice(i,1);S.sel=null;stage.build();ui.edit(t);save()}
+        else if(a==="add"){const[s,e2]=gapAfter(i);insertLine(i+1,s,e2)}
+        else if(a==="merge")mergeNext(i);
+        else if(a==="w"){S.sel=[i,+b.dataset.j];P.seek(Math.max(0,l.words[S.sel[1]].s-.2));ui.insp();markSel()}};
+      row.onchange=e=>{if(row.dataset.dead)return;const a=e.target.dataset.a;
+        if(a==="txt"){if(!e.target.value.trim()){refreshRow(row,l);return}U.snap();setText(l,e.target.value)}
+        else if(a==="s"||a==="e"){let v=parseFloat(e.target.value.replace(",","."));if(isNaN(v)){refreshRow(row,l);return}
+          if(a==="s"&&v>=l.e)v=l.e-.1;if(a==="e"&&v<=l.s)v=l.s+.1;U.snap();rescale(l,a==="s"?Math.max(0,v):l.s,a==="e"?v:l.e)}
+        else return;
+        refreshRow(row,l);stage.build();save();markSel()};
+      row.onkeydown=e=>{if(e.key==="Enter"&&e.target.dataset.a==="txt"){e.preventDefault();row.dataset.dead="1";
+        U.snap();if(e.target.value.trim())setText(l,e.target.value);const[s,e2]=gapAfter(i);insertLine(i+1,s,e2,"",true)}}});
+    ui.insp();markSel();
+    if(S.newIdx!=null){const r=S.rows[S.newIdx],inp=r&&$('[data-a="txt"]',r);S.newIdx=null;if(inp){inp.focus();inp.select();r.scrollIntoView({block:"center"})}}},
   insp(){const el=$("#insp");if(!el)return;if(!S.sel){el.innerHTML="";return}
     const [i,j]=S.sel,w=lines()[i]?.words[j];if(!w){el.innerHTML="";return}
-    el.innerHTML=`<div class="insp"><b style="align-self:center">«${esc(w.t)}»</b><div><label>Inicio</label><input type="number" step=".01" id="iS" value="${w.s}"></div><div><label>Fin</label><input type="number" step=".01" id="iE" value="${w.e}"></div><button id="iNS">Inicio = ahora</button><button id="iNE">Fin = ahora</button><button class="ghost" id="iX">Cerrar</button></div>`;
-    const apply=(s,e)=>{w.s=+s;w.e=+Math.max(e,s+.03);fixLine(lines()[i]);stage.build();save();ui.edit($("#tab"));ui.insp();markSel()};
+    el.innerHTML=`<div class="insp"><b style="align-self:center">«${esc(w.t)}»</b><div><label>Inicio</label><input type="number" step=".01" id="iS" value="${w.s}"></div><div><label>Fin</label><input type="number" step=".01" id="iE" value="${w.e}"></div><button id="iNS">Inicio = ahora</button><button id="iNE">Fin = ahora</button><button id="iSp" ${j>0?"":"disabled"} title="Parte la línea en dos, empezando por esta palabra">Dividir línea aquí</button><button class="ghost" id="iX">Cerrar</button></div>`;
+    const apply=(s,e)=>{U.snap();w.s=+s;w.e=+Math.max(e,s+.03);fixLine(lines()[i]);stage.build();save();ui.edit($("#tab"));ui.insp();markSel()};
     $("#iS").onchange=e=>apply(e.target.value,w.e);$("#iE").onchange=e=>apply(w.s,+e.target.value);
-    $("#iNS").onclick=()=>apply(P.time(),Math.max(w.e,P.time()+.1));$("#iNE").onclick=()=>apply(w.s,P.time());$("#iX").onclick=()=>{S.sel=null;ui.insp();markSel()}},
-  exp(t){const e=S.ex,sys=S.sys||{fonts:["Arial"]};
+    $("#iNS").onclick=()=>apply(P.time(),Math.max(w.e,P.time()+.1));$("#iNE").onclick=()=>apply(w.s,P.time());
+    $("#iSp").onclick=()=>{const L=lines(),l=L[i];if(!l||j<=0)return;U.snap();const rest=l.words.splice(j);fixLine(l);L.splice(i+1,0,{s:rest[0].s,e:rest[rest.length-1].e,words:rest});S.sel=null;stage.build();ui.edit($("#tab"));save()};
+    $("#iX").onclick=()=>{S.sel=null;ui.insp();markSel()}},
+  exp(t){const e=S.ex;
+    if(!S.sys&&!ui.exp.loading){ui.exp.loading=true;api("/api/system").then(s=>{S.sys=s;ui.exp.loading=false;if(S.tab==="exp"&&$("#tab"))ui.exp($("#tab"))}).catch(()=>{ui.exp.loading=false})}
+    const sys=S.sys||{},cu=new Set(sys.custom_fonts||[]),fl=[...(sys.fonts||[])];if(!fl.includes(e.font))fl.unshift(e.font);
+    const opt=f=>`<option value="${esc(f)}" ${f===e.font?"selected":""} style="font-family:'${esc(f)}'">${esc(f)}</option>`,
+      mine=fl.filter(f=>cu.has(f)),rest=fl.filter(f=>!cu.has(f)),
+      fontOpts=mine.length?`<optgroup label="Tus fuentes">${mine.map(opt).join("")}</optgroup><optgroup label="Instaladas en la PC">${rest.map(opt).join("")}</optgroup>`:rest.map(opt).join("");
+    const fits=[["cover","Llenar (recorta lo que sobra)"],["contain","Entera (pueden quedar bordes)"],["stretch","Estirar (deforma para llenar)"]];
     t.innerHTML=`<div class="grid2">
       <div><label>Formato</label><select id="eRes">${Object.keys(RES).map(k=>`<option ${k===e.resolution?"selected":""} value="${k}">${k.replace("x"," × ")}${k==="1920x1080"?" (horizontal)":k==="1080x1920"?" (vertical)":""}</option>`).join("")}</select></div>
       <div><label>Fondo</label><select id="eBg"><option value="color" ${e.bg_mode==="color"?"selected":""}>Color liso</option><option value="image" ${e.bg_mode==="image"?"selected":""}>Imagen</option></select></div>
-      <div id="eBgC" ${e.bg_mode==="color"?"":"hidden"}><label>Color de fondo</label><input type="color" id="eBgCol" value="${e.bg_color}"></div>
-      <div id="eBgI" ${e.bg_mode==="image"?"":"hidden"}><label>Imagen ${S.hasBg?"(ya subida)":""}</label><input type="file" id="eImg" accept="image/*"><label>Oscurecer la imagen</label><input type="range" id="eDim" min="0" max=".8" step=".05" value="${e.bg_dim}"></div>
-      <div><label>Fuente</label><select id="eFont">${sys.fonts.map(f=>`<option ${f===e.font?"selected":""}>${f}</option>`).join("")}</select></div>
+      <div id="eBgC"><label>Color de fondo${e.bg_mode==="image"?" (rellena los bordes de la imagen)":""}</label><input type="color" id="eBgCol" value="${e.bg_color}"></div>
+      <div id="eBgI" style="grid-column:1/-1" ${e.bg_mode==="image"?"":"hidden"}><div class="card"><div class="grid2">
+        <div><label>Imagen ${S.hasBg?"(ya subida; elegí otra para cambiarla)":""}</label><input type="file" id="eImg" accept="image/*">
+          <label>Ajuste</label><select id="eFit">${fits.map(([v,n])=>`<option value="${v}" ${v===e.bg_fit?"selected":""}>${n}</option>`).join("")}</select></div>
+        <div><label>Zoom</label><input type="range" id="eZoom" min=".25" max="4" step=".01" value="${e.bg_zoom}">
+          <label>Mover ← →</label><input type="range" id="eBgX" min="-100" max="100" step="1" value="${e.bg_x}">
+          <label>Mover ↑ ↓</label><input type="range" id="eBgY" min="-100" max="100" step="1" value="${e.bg_y}"></div>
+        <div><label>Desenfoque</label><input type="range" id="eBlur" min="0" max="30" step="1" value="${e.bg_blur}">
+          <label>Oscurecer</label><input type="range" id="eDim" min="0" max=".8" step=".05" value="${e.bg_dim}">
+          <button id="eBgReset" type="button" style="margin-top:12px">Restablecer imagen</button></div></div>
+        <p class="muted" style="margin:10px 0 0">Podés arrastrar la imagen en la vista previa de arriba y usar la rueda del mouse para acercarla o alejarla.</p></div></div>
+      <div><label>Fuente <span class="muted">(${fl.length} disponibles)</span></label><input type="text" id="eFontQ" placeholder="Buscar fuente…" style="margin-bottom:6px"><select id="eFont">${fontOpts}</select>
+        <label>Agregar una fuente tuya (.ttf / .otf)</label><input type="file" id="eFontAdd" accept=".ttf,.otf"></div>
       <div><label>Tamaño del texto</label><input type="range" id="eSize" min=".6" max="1.4" step=".05" value="${e.size}"></div>
       <div class="row"><div><label>Sin cantar</label><input type="color" id="eCu" value="${e.color_unsung}"></div><div><label>Cantada</label><input type="color" id="eCs" value="${e.color_sung}"></div><div><label>Borde</label><input type="color" id="eCo" value="${e.color_outline}"></div></div>
       <div><label>Audio del video</label><select id="eAud"><option value="instrumental" ${e.audio_mode==="instrumental"?"selected":""}>Solo instrumental</option><option value="guide" ${e.audio_mode==="guide"?"selected":""}>Instrumental + voz guía</option><option value="original" ${e.audio_mode==="original"?"selected":""}>Canción original</option></select>
@@ -330,10 +422,17 @@ const ui={
       <div class="row" style="align-items:end"><label style="margin:0 0 6px"><input type="checkbox" id="eTitle" ${e.show_title?"checked":""}> Mostrar título al comienzo</label></div></div>
     <div class="row" style="margin-top:18px"><button class="primary" id="eGo">Exportar video (.mp4)</button><div style="flex:1"><div class="bar" id="eBar" hidden><i></i></div><span id="eMsg" class="muted"></span></div></div>
     <div id="eDone" class="row" style="margin-top:12px;flex-wrap:wrap"></div>`;
-    const bind=(id,k,cast=v=>v,ev="input")=>{const n=$(id);n.addEventListener(ev,()=>{S.ex[k]=cast(n.type==="checkbox"?n.checked:n.value);if(["resolution","lead_in"].includes(k))stage.build();stage.style()})};
+    const bind=(id,k,cast=v=>v,ev="input")=>{const n=$(id);n.addEventListener(ev,()=>{S.ex[k]=cast(n.type==="checkbox"?n.checked:n.value);if(["resolution","lead_in"].includes(k))stage.build();stage.style();saveEx()})};
     bind("#eRes","resolution");bind("#eBgCol","bg_color");bind("#eDim","bg_dim",parseFloat);bind("#eFont","font");bind("#eSize","size",parseFloat);bind("#eCu","color_unsung");bind("#eCs","color_sung");bind("#eCo","color_outline");bind("#eAud","audio_mode");bind("#eGv","guide_volume",parseFloat);bind("#eTitle","show_title",v=>v,"change");
-    $("#eBg").onchange=ev=>{S.ex.bg_mode=ev.target.value;ui.exp(t);stage.style()};
-    $("#eImg").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const fd=new FormData();fd.append("file",f);await api(`/api/projects/${S.id}/background`,{method:"POST",body:fd});S.hasBg=true;S.bgv=Date.now();stage.style();toast("Imagen subida")};
+    bind("#eFit","bg_fit");bind("#eZoom","bg_zoom",parseFloat);bind("#eBgX","bg_x",parseFloat);bind("#eBgY","bg_y",parseFloat);bind("#eBlur","bg_blur",parseFloat);
+    $("#eFont").addEventListener("change",()=>ensureFont(S.ex.font));
+    $("#eFontQ").oninput=ev=>{const q=ev.target.value.trim().toLowerCase();$$("#eFont option").forEach(o=>o.hidden=!!q&&!o.value.toLowerCase().includes(q))};
+    $("#eFontAdd").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const fd=new FormData();fd.append("file",f);
+      try{const r=await api("/api/fonts",{method:"POST",body:fd});S.sys=await api("/api/system");S.ex.font=r.family;await ensureFont(r.family);saveEx();ui.exp(t);stage.style();toast("Fuente agregada: "+r.family)}catch(err){toast(err.message)}};
+    $("#eBg").onchange=ev=>{S.ex.bg_mode=ev.target.value;saveEx();ui.exp(t);stage.style()};
+    $("#eImg").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const fd=new FormData();fd.append("file",f);
+      try{await api(`/api/projects/${S.id}/background`,{method:"POST",body:fd});S.hasBg=true;S.bgv=Date.now();Object.assign(S.ex,{bg_zoom:1,bg_x:0,bg_y:0});saveEx();ui.exp(t);stage.style();toast("Imagen subida")}catch(err){toast(err.message)}};
+    $("#eBgReset").onclick=()=>{Object.assign(S.ex,{bg_fit:"cover",bg_zoom:1,bg_x:0,bg_y:0,bg_blur:0,bg_dim:.35});saveEx();ui.exp(t);stage.style()};
     $("#eGo").onclick=startExport;exportStatus()},
   set(t){const p=S.p,sys=S.sys||{whisper_models:[]};
     t.innerHTML=`<div class="card"><b>Volver a transcribir con Whisper</b><p class="muted">Repite el reconocimiento de la voz con otro modelo o idioma (tarda). Reemplaza los tiempos actuales.</p>
@@ -353,13 +452,14 @@ function markSel(){$$(".wd").forEach(b=>{const r=b.closest(".ln"),i=+r.dataset.i
 
 /* ---------- marcado a mano ---------- */
 function firstUnsynced(){const t=P.time(),L=lines();for(let i=0;i<L.length;i++)for(let j=0;j<L[i].words.length;j++)if(L[i].words[j].s>=t-.01)return[i,j];return[0,0]}
-function markWord(){const L=lines(),[i,j]=S.tapPos;if(!L[i]||!L[i].words[j])return;const t=+P.time().toFixed(3),w=L[i].words[j];w.s=t;w.e=+(t+.4).toFixed(3);
+function markWord(){const L=lines(),[i,j]=S.tapPos;if(!L[i]||!L[i].words[j])return;U.snap();const t=+P.time().toFixed(3),w=L[i].words[j];w.s=t;w.e=+(t+.4).toFixed(3);
   const prev=j>0?L[i].words[j-1]:(i>0?L[i-1].words[L[i-1].words.length-1]:null);
   if(prev){prev.e=+Math.max(prev.s+.05,Math.min(t,prev.s+(j>0?2.5:1.2))).toFixed(3);}
   L.forEach(fixLine);S.tapPos=j+1<L[i].words.length?[i,j+1]:(i+1<L.length?[i+1,0]:[i,j]);stage.build();ui.edit($("#tab"));save();
   $$(".ln")[S.tapPos[0]]?.scrollIntoView({block:"center",behavior:"smooth"})}
 function unmark(){const L=lines();let[i,j]=S.tapPos;if(j>0)j--;else if(i>0){i--;j=L[i].words.length-1}S.tapPos=[i,j];P.seek(Math.max(0,L[i].words[j].s-1));markSel()}
 document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.code==="KeyZ"&&!["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName)&&S.p?.status==="ready"&&S.tab==="edit"){e.preventDefault();U.undo();return}
   if(["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName)||!S.p||S.p.status!=="ready")return;
   if(e.code==="Space"){e.preventDefault();e.target.blur?.();if(S.tap&&S.tab==="edit"&&P.playing)markWord();else P.toggle()}
   else if(e.code==="Backspace"&&S.tap){e.preventDefault();unmark()}
@@ -372,10 +472,11 @@ function loop(){const t=P.dur?P.time():0;
   if(S.p?.status==="ready"){const tt=$("#tTime");if(tt)tt.textContent=fmt(t)+" / "+fmt(P.dur);
     const sk=$("#seek");if(sk&&document.activeElement!==sk&&P.dur)sk.value=Math.round(t/P.dur*1000);
     stage.frame(t);
-    const L=lines();let a=-1;L.forEach((l,i)=>{if(t>=l.s-.05&&t<l.e+.3)a=i});
-    if(a!==lastAct){lastAct=a;$$(".ln").forEach(r=>r.classList.toggle("act",+r.dataset.i===a));
-      if(a>=0&&P.playing&&!S.tap)$$(".ln")[a]?.scrollIntoView({block:"nearest",behavior:"smooth"})}
-    $$(".wd").forEach(b=>{const r=b.closest(".ln"),w=L[+r.dataset.i]?.words[+b.dataset.j];if(w)b.classList.toggle("on",t>=w.s&&t<w.e)})}
+    const L=lines(),rows=S.rows||[];let a=-1;for(let i=0;i<L.length;i++)if(t>=L[i].s-.05&&t<L[i].e+.3)a=i;
+    if(a!==lastAct){const old=rows[lastAct];if(old){old.classList.remove("act");old.querySelectorAll(".wd.on").forEach(x=>x.classList.remove("on"))}
+      rows[a]?.classList.add("act");lastAct=a;
+      if(a>=0&&P.playing&&!S.tap)rows[a]?.scrollIntoView({block:"nearest",behavior:"smooth"})}
+    if(a>=0&&rows[a]&&L[a]){const ws=L[a].words;rows[a].querySelectorAll(".wd").forEach((b,j)=>{const w=ws[j];if(w)b.classList.toggle("on",t>=w.s&&t<w.e)})}}
   requestAnimationFrame(loop)}
 
 /* ---------- exportar ---------- */
@@ -410,17 +511,17 @@ async function lySearch(){const box=$("#lyRes");box.textContent="Buscando…";
       return `<div class="cand"><div><b>${esc(c.artist)} — ${esc(c.title)}</b><br><small>${c.has_synced?"con tiempos":"sin tiempos"} · ${Math.floor(c.duration/60)}:${String(Math.round(c.duration%60)).padStart(2,"0")}${d!=null?` (${d>=0?"+":""}${d} s vs. tu audio)`:""}${c.album?" · "+esc(c.album):""}</small><br><small>${esc(c.preview)}</small></div><button class="primary" data-id="${c.id}">Usar esta</button></div>`}).join(""):"No hay resultados. Probá con otro título o pegá el texto.";
     $$("#lyRes button").forEach(b=>b.onclick=()=>lyApply({lrclib_id:+b.dataset.id}))}catch(e){box.innerHTML=`<span class="err">${esc(e.message)}</span>`}}
 $("#lyUse").onclick=()=>lyApply({text:$("#lyTxt").value});
-async function lyApply(body){try{const p=await jpost(`/api/projects/${S.id}/lyrics`,body);S.p=p;$("#dlgLyr").close();stage.build();ui.tab();toast(p.realigned?"Letra aplicada y alineada con la voz":"Letra aplicada: ajustá los tiempos")}catch(e){toast(e.message)}}
+async function lyApply(body){try{const p=await jpost(`/api/projects/${S.id}/lyrics`,body);S.p=p;U.reset();$("#dlgLyr").close();stage.build();ui.tab();toast(p.realigned?"Letra aplicada y alineada con la voz":"Letra aplicada: ajustá los tiempos")}catch(e){toast(e.message)}}
 
 /* ---------- navegación y sondeo ---------- */
 async function openSong(id){S.id=id;S.sel=null;S.tap=false;S.tab="edit";P.pause();S.p=await api(`/api/projects/${id}`);
-  S.hasBg=!!S.p.has_bg;
+  S.hasBg=!!S.p.has_bg;S.ex={...EXDEF,...(S.p.ex||{})};S.bgNat=null;S.rows=[];U.reset();ensureFont(S.ex.font);
   ui.main();ui.refreshList()}
 async function poll(){try{await ui.refreshList();
   if(S.id&&S.p&&["queued","processing"].includes(S.p.status)){const p=await api(`/api/projects/${S.id}`),was=S.p.status;S.p=p;
     if(p.status==="ready"||p.status==="error"){P.loadedId=null;ui.main()}else ui.body()}}catch{}}
 setInterval(poll,1500);
-api("/api/system").then(s=>S.sys=s).catch(()=>{});
+api("/api/system").then(s=>{S.sys=s;ensureFont(S.ex.font)}).catch(()=>{});
 ui.refreshList();loop();
 </script>
 </body>
