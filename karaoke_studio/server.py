@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import align, core, exporter, pipeline
+from . import align, core, exporter, fonts, pipeline
 from . import lyrics as lrclib
 
 app = FastAPI(title="Karaoke Studio")
@@ -84,8 +84,25 @@ def _save_upload(up: Optional[UploadFile], d: Path, kind: str):
 
 @app.get("/api/system")
 def system():
-    return {"ffmpeg": core.ffmpeg_exe(), "data": str(core.DATA), "fonts": list(exporter.FONT_FILES),
+    return {"ffmpeg": core.ffmpeg_exe(), "data": str(core.DATA), "fonts": fonts.names() or ["Arial"],
+            "custom_fonts": fonts.custom_names(),
             "whisper_models": pipeline.WHISPER_MODELS, "sep_models": list(pipeline.SEP_MODELS)}
+
+
+@app.post("/api/fonts")
+def add_font(file: UploadFile = File(...)):
+    try:
+        return {"family": fonts.add_user_font(file.filename, file.file)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/fontfile")
+def font_file(family: str):
+    f = fonts.regular_file(family)
+    if not f:
+        raise HTTPException(404, "No existe esa fuente")
+    return FileResponse(f, media_type="font/ttf" if f.suffix.lower() == ".ttf" else "font/otf")
 
 
 @app.get("/api/projects")
@@ -135,6 +152,7 @@ class Edit(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     lines: Optional[list] = None
+    ex: Optional[dict] = None  # opciones de exportación (fuente, fondo, colores) guardadas por canción
 
 
 @app.put("/api/projects/{pid}")

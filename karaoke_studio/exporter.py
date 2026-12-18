@@ -1,24 +1,18 @@
 """Exporta el karaoke: subtítulos .ass con relleno palabra por palabra + video con ffmpeg."""
-import os
 import shutil
 import subprocess
 from collections import deque
 from pathlib import Path
 
-from . import core
+from . import core, fonts
 
-FONT_FILES = {
-    "Arial": ["arial.ttf", "arialbd.ttf"], "Verdana": ["verdana.ttf", "verdanab.ttf"],
-    "Impact": ["impact.ttf"], "Tahoma": ["tahoma.ttf", "tahomabd.ttf"],
-    "Trebuchet MS": ["trebuc.ttf", "trebucbd.ttf"], "Georgia": ["georgia.ttf", "georgiab.ttf"],
-    "Comic Sans MS": ["comic.ttf", "comicbd.ttf"], "Segoe UI": ["segoeui.ttf", "segoeuib.ttf"],
-}
 RESOLUTIONS = {"1920x1080": (1920, 1080), "1280x720": (1280, 720), "1080x1920": (1080, 1920),
                "1080x1080": (1080, 1080)}
 DEFAULTS = {"resolution": "1920x1080", "bg_mode": "color", "bg_color": "#1b1e2e", "bg_dim": 0.35,
             "font": "Arial", "size": 1.0, "color_unsung": "#ffffff", "color_sung": "#ffc233",
             "color_outline": "#000000", "audio_mode": "instrumental", "guide_volume": 0.35,
-            "show_title": True, "lead_in": 4.0}
+            "show_title": True, "lead_in": 4.0,
+            "bg_fit": "cover", "bg_zoom": 1.0, "bg_x": 0.0, "bg_y": 0.0, "bg_blur": 0.0}
 
 
 def _bgr(hex_color: str) -> str:
@@ -60,6 +54,7 @@ def make_ass(project: dict, opt: dict) -> str:
     o = {**DEFAULTS, **(opt or {})}
     W, H = RESOLUTIONS.get(o["resolution"], RESOLUTIONS["1920x1080"])
     lines = [l for l in project.get("lines", []) if l.get("words")]
+    font = str(o["font"]).replace(",", " ").strip() or "Arial"
     size = max(20, int(H * 0.085 * float(o["size"])))
     outline = max(2, round(size * 0.07, 1))
     head = f"""[Script Info]
@@ -71,8 +66,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Karaoke,{o['font']},{size},{_bgr(o['color_sung'])},{_bgr(o['color_unsung'])},{_bgr(o['color_outline'])},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,{int(W * .05)},{int(W * .05)},20,1
-Style: Title,{o['font']},{size},{_bgr(o['color_unsung'])},{_bgr(o['color_unsung'])},{_bgr(o['color_outline'])},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,{int(W * .05)},{int(W * .05)},20,1
+Style: Karaoke,{font},{size},{_bgr(o['color_sung'])},{_bgr(o['color_unsung'])},{_bgr(o['color_outline'])},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,{int(W * .05)},{int(W * .05)},20,1
+Style: Title,{font},{size},{_bgr(o['color_unsung'])},{_bgr(o['color_unsung'])},{_bgr(o['color_outline'])},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,{int(W * .05)},{int(W * .05)},20,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -123,12 +118,65 @@ def make_lrc(project: dict) -> str:
 
 
 def _prepare_fonts(wd: Path, font: str):
+    """Copia a la carpeta de trabajo los archivos de la fuente elegida (todas sus variantes)."""
     fd = wd / "fonts"
+    shutil.rmtree(fd, ignore_errors=True)
     fd.mkdir(exist_ok=True)
-    src = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
-    for f in FONT_FILES.get(font, []):
-        if (src / f).exists() and not (fd / f).exists():
-            shutil.copy(src / f, fd / f)
+    for f in fonts.files_for(font):
+        try:
+            shutil.copy(f, fd / f.name)
+        except OSError:
+            pass
+
+
+def bg_geometry(iw, ih, W, H, o):
+    """Tamaño y posición de la imagen de fondo dentro del video (misma cuenta que la vista previa)."""
+    fit = o.get("bg_fit", "cover")
+    z = max(0.1, min(8.0, float(o.get("bg_zoom", 1) or 1)))
+    if fit == "stretch":
+        w, h = W * z, H * z
+    else:
+        sc = min(W / iw, H / ih) if fit == "contain" else max(W / iw, H / ih)
+        w, h = iw * sc * z, ih * sc * z
+    w, h = max(1, int(round(w))), max(1, int(round(h)))
+    x = int(round((W - w) / 2 + float(o.get("bg_x", 0) or 0) / 100 * W))
+    y = int(round((H - h) / 2 + float(o.get("bg_y", 0) or 0) / 100 * H))
+    return w, h, x, y
+
+
+def _render_background(d: Path, wd: Path, o: dict, W: int, H: int) -> Path:
+    """Arma UNA imagen del tamaño del video con el ajuste elegido (así el video sale rápido)."""
+    src = next(d.glob("background.*"), None)
+    if not src:
+        raise RuntimeError("No hay imagen de fondo.")
+    base = wd / "bg_src.png"
+    base.unlink(missing_ok=True)
+    r = core.run([core.ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
+                  "-frames:v", "1", str(base)])  # ffmpeg ya corrige la rotación de las fotos de celular
+    if r.returncode != 0 or not base.exists():
+        raise RuntimeError("No pude leer la imagen de fondo: " + (r.stderr or "")[-300:])
+    iw, ih = core.probe_size(base)
+    if not iw or not ih:
+        raise RuntimeError("No pude leer el tamaño de la imagen de fondo.")
+    w, h, x, y = bg_geometry(iw, ih, W, H, o)
+    chain = f"[1:v]scale={w}:{h}:flags=bicubic,setsar=1"
+    blur = max(0.0, float(o.get("bg_blur", 0) or 0))
+    if blur > 0:
+        chain += f",gblur=sigma={blur * H / 1080:.2f}"
+    dim = max(0.0, min(0.95, float(o.get("bg_dim", 0) or 0)))
+    if dim > 0:
+        k = 1 - dim
+        chain += f",colorchannelmixer=rr={k:.3f}:gg={k:.3f}:bb={k:.3f}"
+    graph = f"{chain}[im];[0:v][im]overlay=x={x}:y={y}:format=auto"
+    color = "0x" + ((o.get("bg_color") or "#1b1e2e").lstrip("#") + "000000")[:6]
+    out = wd / "bg_render.png"
+    out.unlink(missing_ok=True)
+    r = core.run([core.ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error",
+                  "-f", "lavfi", "-i", f"color=c={color}:s={W}x{H}", "-i", str(base),
+                  "-filter_complex", graph, "-frames:v", "1", str(out)])
+    if r.returncode != 0 or not out.exists():
+        raise RuntimeError("No pude preparar el fondo: " + (r.stderr or "")[-300:])
+    return out
 
 
 def export(pid: str, opt: dict, set_progress):
@@ -154,10 +202,10 @@ def export(pid: str, opt: dict, set_progress):
     cmd = [core.ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
     bg_img = next(d.glob("background.*"), None)
     if o["bg_mode"] == "image" and bg_img:
-        cmd += ["-loop", "1", "-framerate", str(fps), "-i", str(bg_img)]
-        vf = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
-        if float(o["bg_dim"]) > 0:
-            vf += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{float(o['bg_dim']):.2f}:t=fill"
+        set_progress(0.0)
+        bg_png = _render_background(d, wd, o, W, H)
+        cmd += ["-loop", "1", "-framerate", str(fps), "-i", str(bg_png)]
+        vf = "[0:v]null"
     else:
         color = "0x" + (o["bg_color"].lstrip("#") + "000000")[:6]
         cmd += ["-f", "lavfi", "-i", f"color=c={color}:s={W}x{H}:r={fps}"]

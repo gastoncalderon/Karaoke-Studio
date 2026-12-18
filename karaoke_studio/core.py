@@ -99,6 +99,17 @@ def probe_duration(path) -> float:
         return 0.0
 
 
+def probe_size(path):
+    """(ancho, alto) de una imagen o video; (0, 0) si no se pudo leer."""
+    r = run([ffprobe_exe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height", "-of", "csv=p=0:s=x", str(path)])
+    try:
+        w, h = r.stdout.strip().splitlines()[0].split("x")[:2]
+        return int(w), int(h)
+    except (ValueError, IndexError):
+        return 0, 0
+
+
 # ------------------------------------------------------------- proyectos
 _LOCK = threading.RLock()
 _ID = re.compile(r"^[0-9a-f]{12}$")
