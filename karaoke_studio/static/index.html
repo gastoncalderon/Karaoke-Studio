@@ -222,7 +222,9 @@ const P={ctx:null,buf:{},gain:{},src:[],pos:0,t0:0,playing:false,dur:0,loadedId:
 
 /* ---------- datos de letra ---------- */
 const lines=()=>S.p?.lines||[];
-function fixLine(l){if(!l.words.length)return;l.s=l.words[0].s;l.e=l.words[l.words.length-1].e}
+function holdOk(w){const n=w.hold|0;return n>0&&n<Array.from(w.t).length&&w.hs>w.s&&w.hs<w.e}
+function fixHold(w){if(!w.hold)return;const len=Array.from(w.t).length;if(w.hold<1||w.hold>=len){delete w.hold;delete w.hs;return}if(!(w.hs>w.s&&w.hs<w.e))w.hs=+(w.s+(w.e-w.s)*.35).toFixed(3)}
+function fixLine(l){if(!l.words.length)return;l.words.forEach(fixHold);l.s=l.words[0].s;l.e=l.words[l.words.length-1].e}
 function spread(texts,s,e){const w=texts.map(t=>t.length+1),tot=w.reduce((a,b)=>a+b,0)||1;let t=s;return texts.map((x,i)=>{const d=(e-s)*w[i]/tot,o={t:x,s:+t.toFixed(3),e:+(t+d).toFixed(3)};t+=d;return o})}
 function setText(l,txt){const ws=txt.trim().split(/\s+/).filter(Boolean);if(!ws.length)return;
   const old=l.words,n=old.length,m=ws.length;
@@ -237,7 +239,7 @@ function setText(l,txt){const ws=txt.trim().split(/\s+/).filter(Boolean);if(!ws.
     else{s0=nx.s;const take=Math.min(need,.5*(nx.e-nx.s));nx.s=+(nx.s+take).toFixed(3);e0=nx.s}}
   const fresh=k?spread(mid,s0,Math.max(e0,s0+.05*k)):[];
   l.words=[...old.slice(0,a),...fresh,...old.slice(n-b)];fixLine(l)}
-function rescale(l,ns,ne){const a=l.s,b=l.e,k=b>a?(ne-ns)/(b-a):1;l.words.forEach(w=>{w.s=+(ns+(w.s-a)*k).toFixed(3);w.e=+(ns+(w.e-a)*k).toFixed(3)});if(b<=a)l.words=spread(l.words.map(w=>w.t),ns,ne);fixLine(l)}
+function rescale(l,ns,ne){const a=l.s,b=l.e,k=b>a?(ne-ns)/(b-a):1;l.words.forEach(w=>{w.s=+(ns+(w.s-a)*k).toFixed(3);w.e=+(ns+(w.e-a)*k).toFixed(3);if(w.hold)w.hs=+(ns+(w.hs-a)*k).toFixed(3)});if(b<=a)l.words=spread(l.words.map(w=>w.t),ns,ne);fixLine(l)}
 function schedule(L,lead){const n=L.length,ap=[],gn=[];
   L.forEach((l,i)=>{const free=i>=2?L[i-2].e+.15:0;ap.push(Math.max(0,Math.min(Math.max(free,l.s-lead),l.s-.05)))});
   L.forEach((l,i)=>{let g=l.e+.15;if(i+2<n)g=Math.min(g,Math.max(ap[i+2],l.e));gn.push(Math.max(g,l.e))});return{ap,gn}}
@@ -263,7 +265,7 @@ async function ensureFont(name){if(!name||loadedFonts.has(name)||!S.sys?.custom_
   try{const ff=new FontFace(name,`url(/api/fontfile?family=${encodeURIComponent(name)})`);await ff.load();document.fonts.add(ff);stage.lastKey="";stage.style()}catch{loadedFonts.delete(name)}}
 function rowHtml(l,i,last){return `<div class="ln" data-i="${i}"><button data-a="go" title="Ir a esta línea">▶</button><input class="t" data-a="s" value="${l.s.toFixed(2)}" aria-label="Inicio"><input data-a="txt" value="${esc(l.words.map(w=>w.t).join(" "))}" aria-label="Texto"><input class="t" data-a="e" value="${l.e.toFixed(2)}" aria-label="Fin"><div class="acts"><button data-a="add" title="Insertar una línea nueva debajo">＋</button><button data-a="merge" title="Unir con la línea de abajo" ${last?"disabled":""}>⤓</button><button data-a="del" class="danger" title="Borrar línea">✕</button></div>
   <div class="ws">${wordsHtml(l)}</div></div>`}
-function wordsHtml(l){return l.words.map((w,j)=>`<button class="wd" data-a="w" data-j="${j}">${esc(w.t)}<small>${w.s.toFixed(2)}</small></button>`).join("")}
+function wordsHtml(l){return l.words.map((w,j)=>`<button class="wd" data-a="w" data-j="${j}" ${holdOk(w)?'title="Letras finales sostenidas"':""}>${esc(w.t)}${holdOk(w)?" ↔":""}<small>${w.s.toFixed(2)}</small></button>`).join("")}
 function refreshRow(row,l){const q=a=>row.querySelector(`[data-a="${a}"]`);q("s").value=l.s.toFixed(2);q("e").value=l.e.toFixed(2);q("txt").value=l.words.map(w=>w.t).join(" ");$(".ws",row).innerHTML=wordsHtml(l)}
 function gapAfter(i){const L=lines(),a=L[i],n=L[i+1],s=+(a.e+.1).toFixed(2);let e=s+2;if(n&&e>n.s-.05)e=Math.max(s+.3,n.s-.05);return[s,+e.toFixed(2)]}
 function insertLine(idx,s,e,text,skipSnap){const L=lines();if(!skipSnap)U.snap();
@@ -300,16 +302,20 @@ const stage={sched:null,els:[],lastKey:"",
   frame(t){const st=$("#stage");if(!st||!this.sched)return;const L=lines(),{ap,gn}=this.sched,fsBase=st.clientHeight*.085*S.ex.size;
     const sw=S.ex.swap_rows?1:0,vis=[null,null];L.forEach((l,i)=>{if(t>=ap[i]&&t<gn[i])vis[(i+sw)%2]=i});
     let key=vis.join(",")+"|"+fsBase.toFixed(1)+"|"+L.length+"|"+(S.p?.title||"");
-    const showTitle=S.ex.show_title&&L.length&&t<ap[0]-.2&&t>.3&&ap[0]>=2.5;key+="|"+showTitle;
+    const showTitle=S.ex.show_title&&L.length&&t<ap[0]-.2&&t>.3&&ap[0]>=2.5;key+="|"+showTitle+"|"+vis.map(i=>i===null?"":L[i].words.map(w=>holdOk(w)?w.hold:0).join("")).join(";");
     if(key!==this.lastKey){this.lastKey=key;$$(".slot,.ttl",st).forEach(n=>n.remove());
       if(showTitle){const d=document.createElement("div");d.className="ttl";d.style.fontSize=fsBase+"px";d.innerHTML=`<div>${esc(S.p.title)}</div><div style="font-size:.6em">${esc(S.p.artist)}</div>`;st.appendChild(d)}
       this.els=[null,null];
       vis.forEach((i,k)=>{if(i===null)return;const l=L[i],d=document.createElement("div");d.className="slot";d.style.top=(k===0?40:62)+"%";
         const len=l.words.reduce((a,w)=>a+w.t.length+1,0);let fs=fsBase;if(len*fsBase*.55>st.clientWidth*.9)fs=Math.max(fsBase*.55,st.clientWidth*.9/(len*.55));
-        d.style.fontSize=fs+"px";d.innerHTML=l.words.map((w,j)=>`<span class="w">${esc(w.t)}${j<l.words.length-1?" ":""}</span>`).join("");
+        d.style.fontSize=fs+"px";d.innerHTML=l.words.map((w,j)=>{const sp=j<l.words.length-1?" ":"";
+          if(holdOk(w)){const c=Array.from(w.t),n=w.hold;return `<span class="w" data-j="${j}" data-p="0">${esc(c.slice(0,-n).join(""))}</span><span class="w" data-j="${j}" data-p="1">${esc(c.slice(-n).join(""))}${sp}</span>`}
+          return `<span class="w" data-j="${j}" data-p="-1">${esc(w.t)}${sp}</span>`}).join("");
         st.appendChild(d);this.els[k]={i,sp:$$(".w",d)}})}
-    this.els.forEach(o=>{if(!o)return;const l=L[o.i];o.sp.forEach((sp,j)=>{const w=l.words[j];if(!w)return;
-      const p=t>=w.e?1:t<=w.s?0:(t-w.s)/Math.max(.01,w.e-w.s);sp.style.setProperty("--p",p.toFixed(3))})})}
+    this.els.forEach(o=>{if(!o)return;const l=L[o.i];o.sp.forEach(sp=>{const w=l.words[+sp.dataset.j];if(!w)return;
+      const part=+sp.dataset.p;if(part>=0&&!holdOk(w))return;
+      const a=part===1?w.hs:w.s,b=part===0?w.hs:w.e;
+      const p=t>=b?1:t<=a?0:(t-a)/Math.max(.01,b-a);sp.style.setProperty("--p",p.toFixed(3))})})}
 };
 
 /* ---------- interfaz ---------- */
@@ -361,7 +367,7 @@ const ui={
     $("#bSort").onclick=()=>{U.snap();L.sort((a,b)=>a.s-b.s);S.sel=null;stage.build();ui.edit(t);save();toast("Líneas ordenadas por tiempo")};
     $("#bUndo").onclick=()=>U.undo();
     $("#bTap").onclick=()=>{S.tap=!S.tap;if(S.tap)S.tapPos=firstUnsynced();ui.edit(t)};
-    const off=d=>{U.snap();L.forEach(l=>{l.words.forEach(w=>{w.s=+Math.max(0,w.s+d).toFixed(3);w.e=+Math.max(w.s,w.e+d).toFixed(3)});fixLine(l)});stage.build();ui.edit(t);save()};
+    const off=d=>{U.snap();L.forEach(l=>{l.words.forEach(w=>{w.s=+Math.max(0,w.s+d).toFixed(3);w.e=+Math.max(w.s,w.e+d).toFixed(3);if(w.hold)w.hs=+(w.hs+d).toFixed(3)});fixLine(l)});stage.build();ui.edit(t);save()};
     $("#bOffM").onclick=()=>off(-.1);$("#bOffP").onclick=()=>off(.1);
     S.rows=[];lastAct=-1;
     if(!L.length){$("#lines").innerHTML=`<div class="card muted">Todavía no hay letra. Usá «Buscar o pegar letra» para traerla de LRCLIB o pegarla, o «Agregar al final» para escribirla vos.</div>`;return}
@@ -386,10 +392,15 @@ const ui={
     if(S.newIdx!=null){const r=S.rows[S.newIdx],inp=r&&$('[data-a="txt"]',r);S.newIdx=null;if(inp){inp.focus();inp.select();r.scrollIntoView({block:"center"})}}},
   insp(){const el=$("#insp");if(!el)return;if(!S.sel){el.innerHTML="";return}
     const [i,j]=S.sel,w=lines()[i]?.words[j];if(!w){el.innerHTML="";return}
-    el.innerHTML=`<div class="insp"><b style="align-self:center">«${esc(w.t)}»</b><div><label>Inicio</label><input type="number" step=".01" id="iS" value="${w.s}"></div><div><label>Fin</label><input type="number" step=".01" id="iE" value="${w.e}"></div><button id="iNS">Inicio = ahora</button><button id="iNE">Fin = ahora</button><button id="iSp" ${j>0?"":"disabled"} title="Parte la línea en dos, empezando por esta palabra">Dividir línea aquí</button><button class="ghost" id="iX">Cerrar</button></div>`;
+    el.innerHTML=`<div class="insp"><b style="align-self:center">«${esc(w.t)}»</b><div><label>Inicio</label><input type="number" step=".01" id="iS" value="${w.s}"></div><div><label>Fin</label><input type="number" step=".01" id="iE" value="${w.e}"></div><button id="iNS">Inicio = ahora</button><button id="iNE">Fin = ahora</button><div title="Cuántas letras del final de la palabra se estiran. Ejemplo: 3 en «amooor» para que «oor» dure más que «am»."><label>Letras finales largas</label><input type="number" min="0" max="${Math.max(0,Array.from(w.t).length-1)}" step="1" id="iH" value="${w.hold||0}"></div><div><label>Empieza a estirarse en</label><input type="number" step=".01" id="iHS" value="${w.hold?w.hs:""}" ${w.hold?"":"disabled"}></div><button id="iHN" ${w.hold?"":"disabled"} title="Usa el momento actual de la reproducción">Estirar desde = ahora</button><button id="iSp" ${j>0?"":"disabled"} title="Parte la línea en dos, empezando por esta palabra">Dividir línea aquí</button><button class="ghost" id="iX">Cerrar</button></div>`;
     const apply=(s,e)=>{U.snap();w.s=+s;w.e=+Math.max(e,s+.03);fixLine(lines()[i]);stage.build();save();ui.edit($("#tab"));ui.insp();markSel()};
     $("#iS").onchange=e=>apply(e.target.value,w.e);$("#iE").onchange=e=>apply(w.s,+e.target.value);
     $("#iNS").onclick=()=>apply(P.time(),Math.max(w.e,P.time()+.1));$("#iNE").onclick=()=>apply(w.s,P.time());
+    const rehold=()=>{stage.build();save();ui.edit($("#tab"));ui.insp();markSel()};
+    $("#iH").onchange=e=>{const len=Array.from(w.t).length,n=Math.max(0,Math.min(len-1,parseInt(e.target.value)||0));U.snap();
+      if(!n){delete w.hold;delete w.hs}else{w.hold=n;if(!(w.hs>w.s&&w.hs<w.e))w.hs=+(w.s+(w.e-w.s)*.35).toFixed(3)}rehold()};
+    $("#iHS").onchange=e=>{const v=parseFloat(e.target.value);if(isNaN(v))return;U.snap();w.hs=+v.toFixed(3);fixLine(lines()[i]);rehold()};
+    $("#iHN").onclick=()=>{U.snap();w.hs=+P.time().toFixed(3);fixLine(lines()[i]);rehold()};
     $("#iSp").onclick=()=>{const L=lines(),l=L[i];if(!l||j<=0)return;U.snap();const rest=l.words.splice(j);fixLine(l);L.splice(i+1,0,{s:rest[0].s,e:rest[rest.length-1].e,words:rest});S.sel=null;stage.build();ui.edit($("#tab"));save()};
     $("#iX").onclick=()=>{S.sel=null;ui.insp();markSel()}},
   exp(t){const e=S.ex;
