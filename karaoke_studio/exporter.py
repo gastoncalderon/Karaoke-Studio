@@ -99,7 +99,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 tags.append(f"{{\\k{s - cursor}}}")
                 cursor = s
             dur = max(1, e - s)
-            tags.append(f"{{\\kf{dur}}}{_esc(w['t'])}{' ' if j < len(l['words']) - 1 else ''}")
+            sp = " " if j < len(l["words"]) - 1 else ""
+            chars = list(w["t"])
+            hold = int(w.get("hold") or 0)
+            hs = w.get("hs")
+            if hold and 0 < hold < len(chars) and hs is not None and e - s >= 2:
+                # letras sostenidas: el relleno avanza normal hasta "hs" y de ahí al ritmo del final de la palabra
+                h = max(s + 1, min(e - 1, _cs(float(hs))))
+                tags.append(f"{{\\kf{h - s}}}{_esc(''.join(chars[:-hold]))}"
+                            f"{{\\kf{e - h}}}{_esc(''.join(chars[-hold:]))}{sp}")
+                dur = e - s
+            else:
+                tags.append(f"{{\\kf{dur}}}{_esc(w['t'])}{sp}")
             cursor += dur
         ev.append(f"Dialogue: 0,{_ts(appear[i])},{_ts(gone[i])},Karaoke,,0,0,0,,{''.join(tags)}")
     return head + "\n".join(ev) + "\n"
